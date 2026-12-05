@@ -32,7 +32,7 @@ describe("porus.ai bundle contract", () => {
     expect(revoice).toContain('href="/#porus-ai"');
     expect(revoice).toContain('data-rv-studio');
     expect(revoice).toContain('id="compare"');
-    expect(revoice).toContain('src="/sample-hi.wav"');
+    expect(revoice).toContain('src="/media/porus-revoice-hindi.m4a"');
     expect(home).toContain('href="/src/styles.css"');
     expect(home).toContain('src="/src/main.ts"');
     expect(revoice).toContain('href="/src/revoice.css"');

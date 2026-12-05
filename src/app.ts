@@ -352,31 +352,6 @@
     };
   }
 
-  function downloadTextFile(filename, content, type) {
-    const blob = new Blob([content], { type });
-    const url = URL.createObjectURL(blob);
-    const link = document.createElement("a");
-    link.href = url;
-    link.download = filename;
-    document.body.appendChild(link);
-    link.click();
-    link.remove();
-    URL.revokeObjectURL(url);
-  }
-
-  function buildSubtitleFile(jobName) {
-    return [
-      "1",
-      "00:00:00,000 --> 00:00:03,200",
-      "[Demo subtitle — dub pipeline output for " + jobName + "]",
-      "",
-      "2",
-      "00:00:03,200 --> 00:00:06,000",
-      "यह एक नमूना उपशीर्षक है।",
-      ""
-    ].join("\n");
-  }
-
   function renderJobCard(job) {
     if (!jobTemplate || !jobListEl) return null;
     const fragment = jobTemplate.content.cloneNode(true);
@@ -448,13 +423,9 @@
 
     const dubLink = reportEl.querySelector("[data-download-dub]");
     if (dubLink) {
-      dubLink.href = "/sample-hi.wav";
-      dubLink.download = `${job.name.replace(/\.[^.]+$/, "")}-hindi.wav`;
+      dubLink.href = "/media/porus-revoice-hindi.m4a";
+      dubLink.download = "porus-revoice-hindi.m4a";
     }
-
-    reportEl.querySelector("[data-download-subtitles]")?.addEventListener("click", () => {
-      downloadTextFile(`${job.name.replace(/\.[^.]+$/, "")}-hindi.srt`, buildSubtitleFile(job.name), "text/plain");
-    });
 
     const jobs = readJobs();
     jobs.unshift({ id: job.id, name: job.name, completedAt: Date.now(), report });

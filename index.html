@@ -58,6 +58,8 @@
     <canvas class="stars"></canvas>
   </div>
 
+  <canvas class="stellar-field" aria-hidden="true"></canvas>
+
   <header class="site-header" data-header>
     <nav class="nav-shell" aria-label="Primary navigation">
       <a class="brand" href="#top" aria-label="Porus.ai home">
@@ -150,50 +152,52 @@
     <section class="passage-intro" aria-labelledby="passage-title">
       <div class="shell passage-copy">
         <h2 id="passage-title">The next frontier is not reach. It is arrival.</h2>
-        <p>Listen to one narrow technical-alpha example move from its source into a Hindi test rendition.</p>
+        <p>Watch one scene move from the English original into its Hindi dub.</p>
       </div>
     </section>
 
-    <section class="cinema-outer" id="demo" aria-label="English to Hindi technical-alpha audio example">
+    <section class="cinema-outer" id="demo" aria-label="English to Hindi technical-alpha video example">
       <span class="cinema-halo cinema-halo--top" aria-hidden="true"></span>
       <span class="cinema-halo cinema-halo--bottom" aria-hidden="true"></span>
       <div class="cinema-pin">
         <div class="cinema">
           <canvas class="cinema-canvas" aria-hidden="true"></canvas>
+          <div class="cinema-video-layer" aria-hidden="true">
+            <video class="cinema-video audio-en" src="/media/porus-revoice-english.mp4" poster="/media/porus-revoice-english-poster.jpg" playsinline preload="auto" muted></video>
+            <video class="cinema-video audio-hi" src="/media/porus-revoice-hindi.mp4" poster="/media/porus-revoice-hindi-poster.jpg" playsinline preload="auto" muted></video>
+          </div>
           <div class="cinema-vignette" aria-hidden="true"></div>
           <div class="cinema-edge cinema-edge--top" aria-hidden="true"></div>
           <div class="cinema-edge cinema-edge--bottom" aria-hidden="true"></div>
 
-          <div class="cinema-badge">
+          <button class="cinema-badge cinema-language-switch" type="button" aria-label="Hindi audio" aria-pressed="false" data-cinema-language>
             <span class="badge-light" aria-hidden="true"></span>
-            <span class="badge-lang badge-en">English</span>
-            <span class="badge-lang badge-hi" lang="hi">हिन्दी</span>
-          </div>
-          <div class="cinema-timecode" aria-label="Audio time"><span class="tc-current">0:00</span><span aria-hidden="true"> / </span><span class="tc-total">0:03</span></div>
+            <span aria-hidden="true" class="cinema-language-en">English</span>
+            <span aria-hidden="true" class="cinema-language-hi" lang="hi">हिन्दी</span>
+          </button>
+          <div class="cinema-timecode" aria-label="Video time"><span class="tc-current">0:00</span><span aria-hidden="true"> / </span><span class="tc-total">0:20</span></div>
 
           <div class="cinema-title-wrap">
             <h2 class="cinema-title">Hear one moment in <span class="lang-morph"><span class="morph-en">English.</span><span class="morph-hi" lang="hi">हिन्दी.</span></span></h2>
             <p>Technical-alpha example</p>
           </div>
 
-          <button class="cinema-play" type="button" aria-label="Play the English source sample" aria-describedby="demo-note">
+          <button class="cinema-play" type="button" aria-label="Play the English video" aria-describedby="demo-note">
             <span class="cinema-play-ring" aria-hidden="true"></span>
             <svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg>
           </button>
 
           <div class="cinema-caption" aria-live="polite">
-            <p class="caption-line caption-en">“We were never going to make it through the pass before nightfall.”</p>
-            <p class="caption-line caption-hi" lang="hi">“हम रात होने से पहले उस दर्रे को कभी पार नहीं कर पाते।”</p>
+            <p class="caption-line caption-en">English original</p>
+            <p class="caption-line caption-hi" lang="hi">हिंदी डब</p>
             <span class="sr-only" data-demo-announcement aria-live="polite"></span>
           </div>
           <div class="cinema-wave" aria-hidden="true"><canvas class="cinema-wave-canvas"></canvas></div>
-          <p class="cinema-instruction"><span aria-hidden="true">↓</span> Keep scrolling to carry the moment into Hindi</p>
+          <p class="cinema-instruction"><span aria-hidden="true">↓</span> Scroll or use the language switch</p>
           <div class="cinema-progress" aria-hidden="true"><i></i></div>
-          <p class="cinema-disclosure" id="demo-note">Prerecorded preset synthetic voices. This is not a quality benchmark.</p>
+          <p class="cinema-disclosure" id="demo-note">English original and Hindi dub · same scene</p>
         </div>
 
-        <audio class="cinema-audio audio-en" src="/sample-en.wav" preload="metadata"></audio>
-        <audio class="cinema-audio audio-hi" src="/sample-hi.wav" preload="metadata"></audio>
       </div>
     </section>
 
@@ -213,20 +217,30 @@
         </ol>
         <p class="workflow-note">Porus AI · Speech-to-speech frontier foundation model.</p>
 
-        <div class="audio-proof" aria-label="English and Hindi technical-alpha audio samples">
+
+      </div>
+    </section>
+
+    <section class="stellar-listen" id="video-demo" aria-labelledby="home-audio-title">
+      <div class="shell">
+        <header class="stellar-heading">
+          <h2 id="home-audio-title">Hear what a language can carry.</h2>
+          <p>Listen to the English original and the Hindi dub. Follow the stars as they respond to each take.</p>
+        </header>
+        <div class="audio-proof stellar-tracks" aria-label="English and Hindi technical-alpha audio samples">
           <article class="audio-row" data-audio-player>
-            <button class="audio-toggle" type="button" data-audio-toggle aria-label="Play English source sample"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
-            <div class="audio-main"><div><strong>English source</strong><span data-audio-status>Ready</span></div><canvas data-waveform width="700" height="74" aria-hidden="true"></canvas></div>
+            <button class="audio-toggle" type="button" data-audio-toggle aria-label="Play English original"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+            <div class="audio-main"><div><strong>English original</strong><span data-audio-status>Ready</span></div><div data-waveform aria-hidden="true"></div></div>
             <time data-audio-time>Loading</time>
-            <audio preload="metadata" src="/sample-en.wav"></audio>
+            <audio preload="metadata" src="/media/porus-revoice-english.m4a"></audio>
           </article>
           <article class="audio-row" data-audio-player>
-            <button class="audio-toggle" type="button" data-audio-toggle aria-label="Play Hindi test rendition"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
-            <div class="audio-main"><div><strong>Hindi test rendition</strong><span data-audio-status>Ready</span></div><canvas data-waveform width="700" height="74" aria-hidden="true"></canvas></div>
+            <button class="audio-toggle" type="button" data-audio-toggle aria-label="Play Hindi dub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+            <div class="audio-main"><div><strong>Hindi dub</strong><span data-audio-status>Ready</span></div><div data-waveform aria-hidden="true"></div></div>
             <time data-audio-time>Loading</time>
-            <audio preload="metadata" src="/sample-hi.wav"></audio>
+            <audio preload="metadata" src="/media/porus-revoice-hindi.m4a"></audio>
           </article>
-          <p>Interactive prerecorded example. Preset synthetic test voices.</p>
+
         </div>
       </div>
     </section>

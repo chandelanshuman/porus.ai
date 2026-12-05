@@ -37,11 +37,10 @@ const samples = [...document.querySelectorAll('[data-launch-audio]')].map(audio 
   return { audio, id, button: document.querySelector(`[data-launch-play="${id}"]`), progress: document.querySelector(`[data-launch-progress="${id}"]`), time: document.querySelector(`[data-launch-time="${id}"]`), name: id === 'en' ? 'English source' : 'Hindi rendition' };
 });
 const audioStatus = document.querySelector('[data-launch-status]');
-const captions = document.querySelectorAll('[data-launch-caption] span');
 function format(seconds) { return Number.isFinite(seconds) ? `${Math.floor(seconds / 60)}:${String(Math.floor(seconds % 60)).padStart(2, '0')}` : '0:00'; }
-// This standalone page has no cinematic crossfade: only one audio element plays.
+// Keep audio samples and the video from playing over each other.
 document.addEventListener('play', event => {
-  if (event.target instanceof HTMLMediaElement) document.querySelectorAll('audio').forEach(audio => { if (audio !== event.target) audio.pause(); });
+  if (event.target instanceof HTMLMediaElement) document.querySelectorAll('audio, video').forEach(audio => { if (audio !== event.target) audio.pause(); });
 }, true);
 for (const sample of samples) {
   const update = () => {
@@ -55,12 +54,9 @@ for (const sample of samples) {
   };
   sample.button.addEventListener('click', async () => {
     if (!sample.audio.paused) { sample.audio.pause(); return; }
-    document.querySelectorAll('audio').forEach(audio => { if (audio !== sample.audio) audio.pause(); });
+    document.querySelectorAll('audio, video').forEach(audio => { if (audio !== sample.audio) audio.pause(); });
     try { await sample.audio.play(); audioStatus.textContent = `Playing ${sample.name.toLowerCase()} sample.`; }
     catch { audioStatus.textContent = 'Playback unavailable. Please try again.'; }
-  });
-  sample.audio.addEventListener('play', () => {
-    for (const caption of captions) caption.hidden = caption.lang !== sample.id;
   });
   for (const event of ['loadedmetadata', 'timeupdate', 'play', 'pause', 'ended']) sample.audio.addEventListener(event, update);
   sample.audio.addEventListener('error', () => { audioStatus.textContent = 'A sample could not load. Please refresh and try again.'; });

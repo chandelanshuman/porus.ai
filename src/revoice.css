@@ -311,8 +311,8 @@
   font: 400 clamp(1.55rem, 2.8vw, 2.55rem)/1.12 Newsreader, Georgia, serif;
 }
 
-.rl-preview-scene blockquote [lang="hi"] {
-  font: 400 .84em/1.4 Manrope, system-ui, sans-serif;
+.rl-preview-scene blockquote[lang="hi"] {
+  font: 400 clamp(1.25rem, 2.2vw, 1.95rem)/1.4 Manrope, system-ui, sans-serif;
 }
 
 .rl-preview-tracks {

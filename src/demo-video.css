@@ -1,0 +1,58 @@
+.porus-video-section {
+  padding-block: clamp(54px, 7vw, 110px);
+}
+
+.porus-video-section-home {
+  position: relative;
+  z-index: 1;
+  background: #0d1118;
+  color: #fff2de;
+}
+
+.porus-video-section h2 {
+  max-width: 22ch;
+  margin: 0 0 clamp(24px, 3vw, 42px);
+  font-size: clamp(2rem, 4.2vw, 4.2rem);
+  line-height: 1.05;
+}
+
+.porus-video-pair {
+  display: grid;
+  grid-template-columns: repeat(2, minmax(0, 1fr));
+  gap: clamp(18px, 3vw, 34px);
+}
+
+.porus-video-take {
+  overflow: hidden;
+  border: 1px solid #b8894359;
+  border-radius: 12px;
+  background: #100e0d;
+  color: #fdf2df;
+}
+
+.porus-video-take h3 {
+  margin: 0;
+  padding: 14px 18px;
+  font: 600 .95rem/1.4 Manrope, system-ui, sans-serif;
+}
+
+.porus-video-take video {
+  display: block;
+  width: 100%;
+  aspect-ratio: 16 / 9;
+  background: #080808;
+}
+
+.porus-video-take > a {
+  display: inline-flex;
+  align-items: center;
+  min-height: 44px;
+  margin-inline: 18px;
+  color: #efc680;
+  text-decoration: underline;
+  font: 500 .8rem/1.4 Manrope, system-ui, sans-serif;
+}
+
+@media (max-width: 760px) {
+  .porus-video-pair { grid-template-columns: minmax(0, 1fr); }
+}

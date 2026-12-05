@@ -79,7 +79,7 @@ if (studio) {
   play.addEventListener('click', async () => {
     const current = audio[language];
     if (!current.paused) { current.pause(); status.textContent = 'Paused.'; return; }
-    document.querySelectorAll('audio').forEach(el => { if (el !== current) el.pause(); });
+    document.querySelectorAll('audio, video').forEach(el => { if (el !== current) el.pause(); });
     try { await current.play(); status.textContent = 'Playing prerecorded sample.'; }
     catch { status.textContent = 'Unable to play this sample. Please try again.'; }
   });

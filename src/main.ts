@@ -1,3 +1,5 @@
+import { analyzeVoice, createStellarField } from "./stellar-audio.js";
+
 (() => {
   "use strict";
 
@@ -1430,8 +1432,9 @@
   const cinemaWaveCanvas = cinemaSection?.querySelector(".cinema-wave-canvas");
   const cinemaButton = cinemaSection?.querySelector(".cinema-play");
   const cinemaProgress = cinemaSection?.querySelector(".cinema-progress i");
-  const cinemaEnglish = cinemaSection?.querySelector(".audio-en");
-  const cinemaHindi = cinemaSection?.querySelector(".audio-hi");
+  const cinemaLanguageButton = cinemaSection?.querySelector<HTMLButtonElement>("[data-cinema-language]");
+  const cinemaEnglish = cinemaSection?.querySelector<HTMLVideoElement>(".audio-en");
+  const cinemaHindi = cinemaSection?.querySelector<HTMLVideoElement>(".audio-hi");
   const timeCurrent = cinemaSection?.querySelector(".tc-current");
   const timeTotal = cinemaSection?.querySelector(".tc-total");
   const demoAnnouncement = cinemaSection?.querySelector("[data-demo-announcement]");
@@ -1447,13 +1450,11 @@
     progress: 0,
     visible: false,
     language: "en",
-    currentAudio: null,
+    requestedLanguage: "en",
+    scrollLanguage: "en",
+    currentVideo: cinemaEnglish,
+    playAttempt: 0,
     playing: false,
-    audioContext: null,
-    analyser: null,
-    frequencyData: null,
-    connected: new WeakSet(),
-    crossfade: null,
     startedAt: performance.now()
   };
 
@@ -1468,52 +1469,40 @@
     }
   }
 
-  function connectCinemaAudio(audio) {
-    if (!audio || cinemaState.connected.has(audio)) return;
-    try {
-      if (!cinemaState.audioContext) {
-        const AudioContext = window.AudioContext || window.webkitAudioContext;
-        if (!AudioContext) return;
-        cinemaState.audioContext = new AudioContext();
-        cinemaState.analyser = cinemaState.audioContext.createAnalyser();
-        cinemaState.analyser.fftSize = 256;
-        cinemaState.frequencyData = new Uint8Array(cinemaState.analyser.frequencyBinCount);
-        cinemaState.analyser.connect(cinemaState.audioContext.destination);
-      }
-      const source = cinemaState.audioContext.createMediaElementSource(audio);
-      source.connect(cinemaState.analyser);
-      cinemaState.connected.add(audio);
-      if (cinemaState.audioContext.state === "suspended") cinemaState.audioContext.resume();
-    } catch {
-      cinemaState.analyser = null;
-      cinemaState.frequencyData = null;
-    }
-  }
+  const cinemaVideos = [cinemaEnglish, cinemaHindi].filter(Boolean);
 
-  function activeCinemaAudio(language = cinemaState.language) {
+  function videoForLanguage(language = cinemaState.language) {
     return language === "hi" ? cinemaHindi : cinemaEnglish;
   }
 
   function updateCinemaButton() {
     if (!cinemaButton) return;
-    const languageName = cinemaState.language === "hi" ? "Hindi test rendition" : "English source sample";
-    const action = cinemaState.playing ? "Pause" : cinemaState.currentAudio?.currentTime > 0 ? "Resume" : "Play";
+    const languageName = cinemaState.language === "hi" ? "Hindi video" : "English video";
+    const action = cinemaState.playing ? "Pause" : cinemaState.currentVideo?.currentTime > 0 ? "Resume" : "Play";
     cinemaButton.setAttribute("aria-label", `${action} the ${languageName}`);
     setPlayIcon(cinemaButton, cinemaState.playing);
     cinemaFrame?.classList.toggle("is-playing", cinemaState.playing);
   }
 
   function stopCinemaAudio({ reset = false } = {}) {
-    [cinemaEnglish, cinemaHindi].forEach((audio) => {
-      if (!audio) return;
-      audio.pause();
-      audio.volume = 1;
-      if (reset) audio.currentTime = 0;
-    });
-    cinemaState.crossfade = null;
+    cinemaState.playAttempt += 1;
     cinemaState.playing = false;
-    if (reset) cinemaState.currentAudio = null;
+    for (const video of cinemaVideos) {
+      video.pause();
+      if (reset) video.currentTime = 0;
+    }
     updateCinemaButton();
+  }
+
+  const demoVideos = Array.from(document.querySelectorAll<HTMLVideoElement>(".porus-video-take video"));
+  demoVideos.forEach((video) => video.addEventListener("play", () => {
+    demoVideos.forEach((other) => { if (other !== video) other.pause(); });
+    stopCinemaAudio();
+    pauseManualPlayers();
+  }));
+
+  function pauseDemoVideos() {
+    demoVideos.forEach((video) => video.pause());
   }
 
   function pauseManualPlayers() {
@@ -1522,88 +1511,96 @@
     });
   }
 
-  async function playCinemaAudio({ restart = false } = {}) {
-    const audio = activeCinemaAudio();
-    if (!audio) return;
+  function matchingTime(video, time) {
+    return Number.isFinite(video.duration) ? Math.min(time, Math.max(0, video.duration - 0.035)) : time;
+  }
+
+  function syncCinemaVideos() {
+    const active = cinemaState.currentVideo;
+    const next = videoForLanguage(cinemaState.requestedLanguage);
+    if (!active || !next) return;
+
+    if (next !== active) {
+      if (next.readyState < 1 || next.seeking) return;
+      const target = matchingTime(next, active.currentTime);
+      if (Math.abs(next.currentTime - target) > 0.09) {
+        next.currentTime = target;
+        return;
+      }
+      // Keep the source visible and audible until the destination frame is ready.
+      if (next.readyState < 2) return;
+      next.muted = true;
+      if (cinemaState.playing && next.paused) {
+        next.play().catch(() => { /* Keep the current take playing. */ });
+        return;
+      }
+      active.muted = true;
+      next.muted = false;
+      cinemaState.currentVideo = next;
+      cinemaState.language = cinemaState.requestedLanguage;
+      const hindi = cinemaState.language === "hi";
+      cinemaSection?.classList.toggle("is-hindi", hindi);
+      cinemaLanguageButton?.setAttribute("aria-pressed", String(hindi));
+      if (demoAnnouncement) demoAnnouncement.textContent = hindi ? "The video is now in Hindi." : "The video is now in English.";
+      updateCinemaButton();
+      return;
+    }
+
+    if (!cinemaState.playing) return;
+    const standby = videoForLanguage(cinemaState.language === "hi" ? "en" : "hi");
+    if (standby && standby.readyState >= 1 && !standby.seeking) {
+      const target = matchingTime(standby, active.currentTime);
+      if (Math.abs(standby.currentTime - target) > 0.14) standby.currentTime = target;
+    }
+  }
+
+  async function playCinemaAudio() {
+    const active = cinemaState.currentVideo;
+    if (!active) return;
     pauseManualPlayers();
-    connectCinemaAudio(audio);
-    if (restart || audio.ended) audio.currentTime = 0;
-    cinemaState.currentAudio = audio;
+    pauseDemoVideos();
+    const attempt = ++cinemaState.playAttempt;
+    const position = active.ended ? 0 : active.currentTime;
+    cinemaState.playing = true;
+    updateCinemaButton();
+
+    for (const video of cinemaVideos) {
+      video.muted = video !== active;
+      if (video.readyState >= 1) video.currentTime = matchingTime(video, position);
+    }
+    const standby = cinemaVideos.find(video => video !== active);
+    standby?.play().catch(() => { /* Retry when this take is selected. */ });
     try {
-      await audio.play();
-      cinemaState.playing = true;
-      updateCinemaButton();
-      requestFrame();
+      await active.play();
+      if (attempt === cinemaState.playAttempt) requestFrame();
     } catch {
-      cinemaState.playing = false;
-      updateCinemaButton();
+      if (attempt === cinemaState.playAttempt) stopCinemaAudio();
     }
   }
 
-  function pauseCinemaAudio() {
-    cinemaState.currentAudio?.pause();
-    cinemaState.playing = false;
-    updateCinemaButton();
+  function changeCinemaLanguage(language) {
+    cinemaState.requestedLanguage = language;
+    syncCinemaVideos();
   }
 
-  function changeCinemaLanguage(language, now) {
-    if (language === cinemaState.language) return;
-    const previous = activeCinemaAudio(cinemaState.language);
-    cinemaState.language = language;
-    const next = activeCinemaAudio(language);
-    cinemaSection?.classList.toggle("is-hindi", language === "hi");
+  cinemaLanguageButton?.addEventListener("click", () => {
+    changeCinemaLanguage(cinemaState.requestedLanguage === "en" ? "hi" : "en");
+  });
 
-    if (demoAnnouncement) {
-      demoAnnouncement.textContent = language === "hi" ? "The example is now in Hindi." : "The example is now in English.";
-    }
-
-    if (cinemaState.playing && previous && next) {
-      const ratio = previous.duration ? previous.currentTime / previous.duration : 0;
-      connectCinemaAudio(next);
-      next.currentTime = Number.isFinite(next.duration) ? Math.min(next.duration - 0.02, ratio * next.duration) : 0;
-      next.volume = 0;
-      next.play().then(() => {
-        cinemaState.crossfade = { from: previous, to: next, start: now, duration: 260 };
-        cinemaState.currentAudio = next;
-      }).catch(() => {
-        previous.pause();
-        previous.volume = 1;
-        cinemaState.currentAudio = next;
-        cinemaState.playing = false;
-        updateCinemaButton();
-      });
-    } else {
-      if (previous) previous.pause();
-      cinemaState.currentAudio = next;
-    }
-
-    if (timeTotal && next) timeTotal.textContent = formatTime(next.duration);
-    updateCinemaButton();
-  }
-
-  function updateCrossfade(now) {
-    const fade = cinemaState.crossfade;
-    if (!fade) return;
-    const progress = clamp((now - fade.start) / fade.duration);
-    fade.from.volume = 1 - progress;
-    fade.to.volume = progress;
-    if (progress >= 1) {
-      fade.from.pause();
-      fade.from.volume = 1;
-      fade.to.volume = 1;
-      cinemaState.crossfade = null;
-    }
-  }
-
-  function updateCinemaScroll(now) {
+  function updateCinemaScroll() {
     if (!cinemaSection) return;
     const rect = cinemaSection.getBoundingClientRect();
     cinemaState.visible = rect.top < window.innerHeight && rect.bottom > 0;
-    if (!cinemaState.visible) return;
+    if (!cinemaState.visible || reduceMotion) return;
     const usable = Math.max(1, rect.height - window.innerHeight);
     const progress = clamp(-rect.top / usable);
     cinemaState.progress = progress;
-    changeCinemaLanguage(progress >= 0.54 ? "hi" : "en", now);
+    const language = progress >= 0.56 ? "hi" : progress <= 0.48 ? "en" : cinemaState.scrollLanguage;
+    // Manual selections persist in the current scroll zone.
+    if (language !== cinemaState.scrollLanguage) {
+      cinemaState.scrollLanguage = language;
+      changeCinemaLanguage(language);
+    }
   }
 
   const warmPalette = {
@@ -1751,18 +1748,8 @@
     const color = mixColor([232, 163, 61], [177, 140, 255], blend);
     const seconds = now / 1000;
 
-    if (cinemaState.analyser && cinemaState.frequencyData && cinemaState.playing) {
-      cinemaState.analyser.getByteFrequencyData(cinemaState.frequencyData);
-    }
-
     for (let index = 0; index < bars; index += 1) {
-      let amplitude;
-      if (cinemaState.analyser && cinemaState.frequencyData && cinemaState.playing) {
-        const sampleIndex = Math.floor(index / bars * cinemaState.frequencyData.length);
-        amplitude = 0.12 + cinemaState.frequencyData[sampleIndex] / 255 * 0.88;
-      } else {
-        amplitude = 0.1 + Math.abs(Math.sin(index * 0.32 + seconds * 1.35)) * 0.18;
-      }
+      const amplitude = 0.1 + Math.abs(Math.sin(index * 0.32 + seconds * 1.35)) * 0.18;
       const barHeight = Math.max(2, amplitude * height);
       context.fillStyle = rgb(color, 0.32 + amplitude * 0.58);
       context.fillRect(index * slot, (height - barHeight) / 2, barWidth, barHeight);
@@ -1770,7 +1757,7 @@
   }
 
   function updateCinemaProgress() {
-    const audio = cinemaState.currentAudio || activeCinemaAudio();
+    const audio = cinemaState.currentVideo;
     if (!audio) return;
     const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
     const progress = duration ? audio.currentTime / duration : 0;
@@ -1779,112 +1766,53 @@
     if (timeTotal) timeTotal.textContent = formatTime(duration);
   }
 
-  if (cinemaButton) {
-    cinemaButton.addEventListener("click", () => {
-      if (cinemaState.playing) pauseCinemaAudio();
-      else playCinemaAudio({ restart: Boolean(cinemaState.currentAudio?.ended) });
+  cinemaButton?.addEventListener("click", () => {
+    if (cinemaState.playing) stopCinemaAudio();
+    else void playCinemaAudio();
+  });
+
+  for (const video of cinemaVideos) {
+    for (const event of ["loadeddata", "seeked", "playing", "timeupdate"]) {
+      video.addEventListener(event, () => {
+        syncCinemaVideos();
+        updateCinemaProgress();
+      });
+    }
+    video.addEventListener("ended", () => {
+      if (video === cinemaState.currentVideo) stopCinemaAudio();
     });
   }
-
-  [cinemaEnglish, cinemaHindi].forEach((audio) => {
-    if (!audio) return;
-    audio.addEventListener("loadedmetadata", () => {
-      if (audio === activeCinemaAudio() && timeTotal) timeTotal.textContent = formatTime(audio.duration);
-    });
-    audio.addEventListener("ended", () => {
-      if (audio !== cinemaState.currentAudio) return;
-      cinemaState.playing = false;
-      updateCinemaButton();
-    });
-  });
 
   /* Accessible manual audio proof */
 
-  const audioPlayers = Array.from(document.querySelectorAll("[data-audio-player]")).map((element, index) => ({
+  const audioPlayers = Array.from(document.querySelectorAll("[data-audio-player]")).map((element) => ({
     element,
     button: element.querySelector("[data-audio-toggle]"),
     audio: element.querySelector("audio"),
-    canvas: element.querySelector("[data-waveform]"),
+    string: element.querySelector("[data-waveform]"),
     status: element.querySelector("[data-audio-status]"),
     time: element.querySelector("[data-audio-time]"),
-    context: null,
-    width: 0,
-    height: 0,
-    dpr: 1,
-    samples: [],
-    seed: 82431 + index * 7193,
-    dirty: true
+    voice: null,
+    analysis: null,
+    gather: 0,
+    phase: 0
   }));
+  const stellarField = createStellarField(document.querySelector(".stellar-field"), audioPlayers, seeded(82341));
 
   let decodeContext = null;
 
-  function makeFallbackSamples(seed, count = 170) {
-    const random = seeded(seed);
-    return Array.from({ length: count }, (_, index) => {
-      const envelope = Math.sin(index / (count - 1) * Math.PI) * 0.7 + 0.3;
-      return (0.12 + random() * 0.68) * envelope;
-    });
-  }
-
-  async function decodeWaveform(player) {
-    if (!player.audio?.src) return;
-    player.samples = makeFallbackSamples(player.seed);
-    player.dirty = true;
+  async function analyzePlayer(player) {
+    const AudioContext = window.AudioContext || window.webkitAudioContext;
+    if (!AudioContext || !player.audio?.src) return;
     try {
       const response = await fetch(player.audio.src);
-      if (!response.ok) throw new Error("Audio unavailable");
-      const buffer = await response.arrayBuffer();
-      const AudioContext = window.AudioContext || window.webkitAudioContext;
-      if (!AudioContext) throw new Error("Audio decoding unavailable");
-      if (!decodeContext) decodeContext = new AudioContext();
-      const decoded = await decodeContext.decodeAudioData(buffer.slice(0));
-      const channel = decoded.getChannelData(0);
-      const count = 190;
-      const block = Math.max(1, Math.floor(channel.length / count));
-      const samples = [];
-      for (let index = 0; index < count; index += 1) {
-        const start = index * block;
-        const end = Math.min(channel.length, start + block);
-        let peak = 0;
-        for (let sample = start; sample < end; sample += 1) peak = Math.max(peak, Math.abs(channel[sample]));
-        samples.push(peak);
-      }
-      const maximum = Math.max(...samples, 0.001);
-      player.samples = samples.map((sample) => sample / maximum);
-      player.dirty = true;
-      requestFrame();
+      if (!response.ok) return;
+      decodeContext ??= new AudioContext();
+      const decoded = await decodeContext.decodeAudioData(await response.arrayBuffer());
+      player.voice = analyzeVoice(decoded);
     } catch {
-      player.samples = player.samples.length ? player.samples : makeFallbackSamples(player.seed);
-      player.dirty = true;
+      // Audio playback uses the media element independently of the visual analysis.
     }
-  }
-
-  function sizePlayerCanvas(player) {
-    if (!player.canvas) return;
-    const changed = sizeCanvas(player.canvas, player, 1.5);
-    if (changed) player.dirty = true;
-  }
-
-  function drawPlayerWave(player) {
-    const { context, width, height, samples } = player;
-    if (!context || !width || !height || !samples.length) return;
-    const audio = player.audio;
-    const progress = audio && Number.isFinite(audio.duration) && audio.duration > 0 ? audio.currentTime / audio.duration : 0;
-    context.clearRect(0, 0, width, height);
-
-    const count = Math.min(samples.length, Math.max(72, Math.floor(width / 4)));
-    const step = samples.length / count;
-    const slot = width / count;
-    const barWidth = Math.max(1, slot * 0.48);
-
-    for (let index = 0; index < count; index += 1) {
-      const sample = samples[Math.floor(index * step)];
-      const barHeight = Math.max(2, sample * height * 0.88);
-      const active = index / count <= progress;
-      context.fillStyle = active ? "rgba(22,36,38,0.92)" : "rgba(73,101,98,0.27)";
-      context.fillRect(index * slot, (height - barHeight) / 2, barWidth, barHeight);
-    }
-    player.dirty = false;
   }
 
   function updatePlayerState(player) {
@@ -1896,10 +1824,10 @@
       player.button.setAttribute("aria-label", `${playing ? "Pause" : player.audio?.currentTime > 0 ? "Resume" : "Play"} ${label}`);
     }
     if (player.status) player.status.textContent = playing ? "Playing" : player.audio?.currentTime > 0 && !player.audio?.ended ? "Paused" : "Ready";
-    player.dirty = true;
   }
 
   function pauseOtherPlayers(activePlayer) {
+    pauseDemoVideos();
     audioPlayers.forEach((player) => {
       if (player === activePlayer || !player.audio) return;
       player.audio.pause();
@@ -1910,7 +1838,6 @@
 
   audioPlayers.forEach((player) => {
     if (!player.audio || !player.button) return;
-    decodeWaveform(player);
 
     player.button.addEventListener("click", async () => {
       if (!player.audio.paused) {
@@ -1931,12 +1858,18 @@
 
     player.audio.addEventListener("loadedmetadata", () => {
       if (player.time) player.time.textContent = formatTime(player.audio.duration);
-      player.dirty = true;
       requestFrame();
     });
 
-    player.audio.addEventListener("play", () => updatePlayerState(player));
-    player.audio.addEventListener("pause", () => updatePlayerState(player));
+    player.audio.addEventListener("play", () => {
+      updatePlayerState(player);
+      if (!player.analysis) player.analysis = analyzePlayer(player);
+      requestFrame();
+    });
+    player.audio.addEventListener("pause", () => {
+      updatePlayerState(player);
+      requestFrame();
+    });
     player.audio.addEventListener("ended", () => {
       player.audio.currentTime = 0;
       updatePlayerState(player);
@@ -1946,12 +1879,9 @@
 
   function updatePlayers() {
     audioPlayers.forEach((player) => {
-      const playing = Boolean(player.audio && !player.audio.paused && !player.audio.ended);
-      if (playing) {
-        if (player.time) player.time.textContent = `${formatTime(player.audio.currentTime)} / ${formatTime(player.audio.duration)}`;
-        player.dirty = true;
-      }
-      if (player.dirty) drawPlayerWave(player);
+      if (!player.time || !player.audio || player.audio.paused || player.audio.ended) return;
+      const time = `${formatTime(player.audio.currentTime)} / ${formatTime(player.audio.duration)}`;
+      if (player.time.textContent !== time) player.time.textContent = time;
     });
   }
 
@@ -1966,7 +1896,7 @@
     if (closingCanvas) buildClosingStars();
     updateMobileHistoryProgress();
     sizeCinemaCanvases();
-    audioPlayers.forEach(sizePlayerCanvas);
+    stellarField.measure();
     updateHistory();
     updatePlayers();
   }
@@ -1992,16 +1922,17 @@
       cachedScrollY = window.scrollY;
       updateJourney(cachedScrollY);
       updateHistory();
-      updateCinemaScroll(now);
+      updateCinemaScroll();
       scrollDirty = false;
     }
 
     updateSuitePointer();
     const expressionPointerMoving = updateExpressionPointer();
     const closingPointerMoving = updateClosingPointer();
-    updateCrossfade(now);
+    if (cinemaState.playing) syncCinemaVideos();
     updateCinemaProgress();
     updatePlayers();
+    stellarField.draw(now, reduceMotion);
 
     let starPointerMoving = false;
     if (!reduceMotion && !starState.convergence) {
@@ -2041,7 +1972,7 @@
     }
 
     const anyAudio = cinemaState.playing || audioPlayers.some((player) => player.audio && !player.audio.paused);
-    if (!reduceMotion || anyAudio || cinemaState.crossfade) requestFrame();
+    if (!reduceMotion || anyAudio) requestFrame();
   }
 
   function requestFrame() {
