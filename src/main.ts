@@ -1793,9 +1793,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     status: element.querySelector("[data-audio-status]"),
     time: element.querySelector("[data-audio-time]"),
     voice: null,
-    analysis: null,
-    gather: 0,
-    phase: 0
+    analysis: null
   }));
   const stellarField = createStellarField(document.querySelector(".stellar-field"), audioPlayers, seeded(82341));
 

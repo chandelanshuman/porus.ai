@@ -4094,9 +4094,9 @@ body.auth-active { overflow: hidden; }
   padding-block: clamp(68px, 9vw, 132px);
   color: var(--ink);
   background:
-    radial-gradient(ellipse at 75% 30%, #57478829, transparent 48%),
-    radial-gradient(ellipse at 19% 78%, #257f7924, transparent 52%),
-    #0a1320;
+    radial-gradient(ellipse at 10% 65%, #75e5c813, transparent 55%),
+    radial-gradient(ellipse at 89% 24%, #e8a33d12, transparent 48%),
+    #0a121b;
 }
 
 .stellar-heading h2 {
@@ -4123,20 +4123,23 @@ body.auth-active { overflow: hidden; }
   grid-template-columns: 52px minmax(0, 1fr) auto;
   gap: 14px;
   padding: clamp(16px, 2vw, 26px);
-  border: 1px solid #ff974140;
+  border: 1px solid #f5d9a835;
   border-radius: 16px;
-  background: linear-gradient(145deg, #ff974112, #0c1523 42%);
+  background: radial-gradient(ellipse at 50% 82%, #e8a33d14, transparent 66%), #101b24;
+  transition: border-color 240ms ease, box-shadow 240ms ease;
 }
 .stellar-tracks .audio-row:nth-child(2) {
   --track-accent: #b885ff;
-  border-color: #b885ff45;
-  background: linear-gradient(145deg, #b885ff14, #0c1523 42%);
+  background: radial-gradient(ellipse at 50% 82%, #b885ff15, transparent 66%), #101b24;
 }
-.stellar-tracks .audio-row.is-playing { border-color: var(--track-accent); }
+.stellar-tracks .audio-row.is-playing {
+  border-color: var(--track-accent);
+  box-shadow: 0 0 26px color-mix(in srgb, var(--track-accent) 13%, transparent);
+}
 .stellar-tracks .audio-toggle {
   align-self: start;
-  border-color: var(--track-accent);
-  color: var(--track-accent);
+  border-color: #f5d9a869;
+  color: var(--gold-light);
   background: #0a1320;
 }
 .stellar-tracks .audio-toggle:hover,
@@ -4153,8 +4156,9 @@ body.auth-active { overflow: hidden; }
 .stellar-tracks [data-waveform] {
   grid-column: 1 / -1;
   grid-row: 2;
+  display: block;
   width: 100%;
-  height: clamp(88px, 10vw, 135px);
+  height: clamp(100px, 10vw, 135px);
   margin: 0;
 }
 
