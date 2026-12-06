@@ -225,22 +225,28 @@
       <div class="shell">
         <header class="stellar-heading">
           <h2 id="home-audio-title">Hear what a language can carry.</h2>
-          <p>Listen to the English original and the Hindi dub. Follow the stars as they respond to each take.</p>
+          <p>Listen to the English original and the Porus Revoice Hindi dub. Switch takes at any point to hear the same moment in both languages.</p>
         </header>
-        <div class="audio-proof stellar-tracks" aria-label="English and Hindi technical-alpha audio samples">
-          <article class="audio-row" data-audio-player>
-            <button class="audio-toggle" type="button" data-audio-toggle aria-label="Play English original"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
-            <div class="audio-main"><div><strong>English original</strong><span data-audio-status>Ready</span></div><canvas data-waveform aria-hidden="true"></canvas></div>
-            <time data-audio-time>Loading</time>
-            <audio preload="metadata" src="/media/porus-revoice-english.m4a"></audio>
-          </article>
-          <article class="audio-row" data-audio-player>
-            <button class="audio-toggle" type="button" data-audio-toggle aria-label="Play Hindi dub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
-            <div class="audio-main"><div><strong>Hindi dub</strong><span data-audio-status>Ready</span></div><canvas data-waveform aria-hidden="true"></canvas></div>
-            <time data-audio-time>Loading</time>
-            <audio preload="metadata" src="/media/porus-revoice-hindi.m4a"></audio>
-          </article>
-
+        <div class="stellar-comparison" data-audio-comparison>
+          <div class="audio-proof stellar-tracks" role="group" aria-label="Compare the two audio takes">
+            <article class="audio-row" data-audio-player="en">
+              <button class="audio-toggle" type="button" data-audio-toggle aria-label="Play English original"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+              <div class="audio-main"><div><strong>English original</strong><span>Source performance</span></div><canvas data-waveform aria-hidden="true"></canvas></div>
+              <span class="stellar-status" data-audio-status role="status"></span>
+              <audio preload="metadata" src="/media/porus-revoice-english.m4a"></audio>
+            </article>
+            <article class="audio-row" data-audio-player="hi">
+              <button class="audio-toggle" type="button" data-audio-toggle aria-label="Play Hindi dub"><svg viewBox="0 0 24 24" aria-hidden="true"><path d="M8 5v14l11-7z"/></svg></button>
+              <div class="audio-main"><div><strong>Hindi dub</strong><span lang="hi">हिंदी डब</span></div><canvas data-waveform aria-hidden="true"></canvas></div>
+              <span class="stellar-status" data-audio-status role="status"></span>
+              <audio preload="metadata" src="/media/porus-revoice-hindi.m4a"></audio>
+            </article>
+          </div>
+          <div class="stellar-transport">
+            <label for="stellar-playhead">Shared timeline</label>
+            <input id="stellar-playhead" type="range" min="0" max="0" step="0.05" value="0" disabled>
+            <span class="stellar-time" aria-hidden="true"><span data-audio-current>0:00</span> <span>/</span> <span data-audio-duration>–</span></span>
+          </div>
         </div>
       </div>
     </section>

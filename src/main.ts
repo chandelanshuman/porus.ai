@@ -1272,7 +1272,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     return { amount: 0, direction: 1 };
   }
 
-  function paintStars(now, scrollY) {
+  function paintStars(now, scrollY, ambientOpacity) {
     const { context, width, height, stars } = starState;
     if (!context || !width || !height || !stars.length) return;
     if (reduceMotion && starState.staticDrawn) return;
@@ -1359,6 +1359,8 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
       return;
     }
 
+    context.save();
+    context.globalAlpha = ambientOpacity;
     stars.forEach((star, index) => {
       const pointerOffset = starPointerOffset(star);
       let x = star.x * width + pointerOffset.x;
@@ -1421,6 +1423,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
       }
     });
 
+    context.restore();
     if (reduceMotion) starState.staticDrawn = true;
   }
 
@@ -1511,8 +1514,8 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     });
   }
 
-  function matchingTime(video, time) {
-    return Number.isFinite(video.duration) ? Math.min(time, Math.max(0, video.duration - 0.035)) : time;
+  function matchingTime(media, time) {
+    return Number.isFinite(media.duration) ? Math.min(time, Math.max(0, media.duration - 0.035)) : time;
   }
 
   function syncCinemaVideos() {
@@ -1789,14 +1792,21 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     element,
     button: element.querySelector("[data-audio-toggle]"),
     audio: element.querySelector("audio"),
-    string: element.querySelector("[data-waveform]"),
+    visualizer: element.querySelector("[data-waveform]"),
     status: element.querySelector("[data-audio-status]"),
-    time: element.querySelector("[data-audio-time]"),
+    label: element.querySelector("strong")?.textContent,
     voice: null,
     analysis: null
   }));
   const stellarField = createStellarField(document.querySelector(".stellar-field"), audioPlayers, seeded(82341));
 
+  const comparison = document.querySelector("[data-audio-comparison]");
+  const playhead = comparison?.querySelector("#stellar-playhead");
+  const elapsedLabel = comparison?.querySelector("[data-audio-current]");
+  const durationLabel = comparison?.querySelector("[data-audio-duration]");
+  let selectedPlayer = audioPlayers[0];
+  let hasSelectedTake = false;
+  let comparisonDuration = 0;
   let decodeContext = null;
 
   async function analyzePlayer(player) {
@@ -1813,75 +1823,91 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     }
   }
 
-  function updatePlayerState(player) {
-    const playing = Boolean(player.audio && !player.audio.paused && !player.audio.ended);
-    player.element.classList.toggle("is-playing", playing);
-    setPlayIcon(player.button, playing);
-    if (player.button) {
-      const label = player.element.querySelector("strong")?.textContent || "audio sample";
-      player.button.setAttribute("aria-label", `${playing ? "Pause" : player.audio?.currentTime > 0 ? "Resume" : "Play"} ${label}`);
-    }
-    if (player.status) player.status.textContent = playing ? "Playing" : player.audio?.currentTime > 0 && !player.audio?.ended ? "Paused" : "Ready";
+  function updatePlayerState(player, error = "") {
+    const { audio, button, element, label, status } = player;
+    const playing = !audio.paused && !audio.ended;
+    const selected = hasSelectedTake && player === selectedPlayer;
+    element.classList.toggle("is-playing", playing);
+    setPlayIcon(button, playing);
+    const action = playing ? "Pause" : selected && audio.currentTime > 0 && !audio.ended ? "Resume" : "Play";
+    button.setAttribute("aria-label", `${action} ${label}`);
+    const message = error || (playing ? "Playing" : selected && !audio.ended ? "Paused" : "");
+    if (status.textContent !== message) status.textContent = message;
   }
 
-  function pauseOtherPlayers(activePlayer) {
-    pauseDemoVideos();
-    audioPlayers.forEach((player) => {
-      if (player === activePlayer || !player.audio) return;
-      player.audio.pause();
-      updatePlayerState(player);
-    });
-    stopCinemaAudio();
+  function updatePlayers() {
+    if (!playhead || !selectedPlayer || !comparisonDuration) return;
+    const position = Math.min(selectedPlayer.audio.currentTime, comparisonDuration);
+    const nextValue = Math.min(Math.round(position * 20) / 20, Number(playhead.max));
+    if (Number(playhead.value) !== nextValue) playhead.value = String(nextValue);
+    const progress = `${(position / comparisonDuration * 100).toFixed(1)}%`;
+    if (playhead.style.getPropertyValue("--progress") !== progress) playhead.style.setProperty("--progress", progress);
+    const time = formatTime(position);
+    if (elapsedLabel.textContent !== time) elapsedLabel.textContent = time;
+    const valueText = `${time} of ${formatTime(comparisonDuration)}`;
+    if (playhead.getAttribute("aria-valuetext") !== valueText) playhead.setAttribute("aria-valuetext", valueText);
   }
+
+  function updateDuration() {
+    if (!playhead) return;
+    const durations = audioPlayers.map(({ audio }) => audio.duration).filter(duration => Number.isFinite(duration) && duration > 0);
+    comparisonDuration = durations.length ? Math.min(...durations) : 0;
+    playhead.disabled = !comparisonDuration;
+    playhead.max = String(Math.floor(comparisonDuration * 20) / 20);
+    durationLabel.textContent = comparisonDuration ? formatTime(comparisonDuration) : "–";
+    updatePlayers();
+  }
+
+  playhead?.addEventListener("input", () => {
+    if (!selectedPlayer) return;
+    selectedPlayer.audio.currentTime = Number(playhead.value);
+    updatePlayerState(selectedPlayer);
+    updatePlayers();
+  });
 
   audioPlayers.forEach((player) => {
-    if (!player.audio || !player.button) return;
+    const { audio, button } = player;
+    if (!audio || !button) return;
 
-    player.button.addEventListener("click", async () => {
-      if (!player.audio.paused) {
-        player.audio.pause();
-        updatePlayerState(player);
+    button.addEventListener("click", async () => {
+      if (!audio.paused && !audio.ended) {
+        audio.pause();
         return;
       }
-      pauseOtherPlayers(player);
-      if (player.audio.ended) player.audio.currentTime = 0;
+      const previous = selectedPlayer.audio;
+      const position = previous.ended ? 0 : previous.currentTime;
+      pauseDemoVideos();
+      stopCinemaAudio();
+      pauseManualPlayers();
+      selectedPlayer = player;
+      hasSelectedTake = true;
+      comparison.dataset.activeTake = player.element.dataset.audioPlayer;
+      if (audio !== previous || audio.ended) audio.currentTime = matchingTime(audio, position);
+      audioPlayers.forEach(other => updatePlayerState(other));
       try {
-        await player.audio.play();
+        await audio.play();
       } catch {
-        if (player.status) player.status.textContent = "Playback unavailable";
+        if (player === selectedPlayer) updatePlayerState(player, "Playback unavailable");
       }
-      updatePlayerState(player);
+      updatePlayers();
       requestFrame();
     });
 
-    player.audio.addEventListener("loadedmetadata", () => {
-      if (player.time) player.time.textContent = formatTime(player.audio.duration);
-      requestFrame();
-    });
-
-    player.audio.addEventListener("play", () => {
+    for (const event of ["loadedmetadata", "durationchange"]) audio.addEventListener(event, updateDuration);
+    audio.addEventListener("play", () => {
       updatePlayerState(player);
       if (!player.analysis) player.analysis = analyzePlayer(player);
       requestFrame();
     });
-    player.audio.addEventListener("pause", () => {
-      updatePlayerState(player);
-      requestFrame();
-    });
-    player.audio.addEventListener("ended", () => {
-      player.audio.currentTime = 0;
-      updatePlayerState(player);
-      if (player.time) player.time.textContent = formatTime(player.audio.duration);
-    });
+    for (const event of ["pause", "ended", "seeked"]) {
+      audio.addEventListener(event, () => {
+        updatePlayerState(player);
+        updatePlayers();
+        requestFrame();
+      });
+    }
   });
-
-  function updatePlayers() {
-    audioPlayers.forEach((player) => {
-      if (!player.time || !player.audio || player.audio.paused || player.audio.ended) return;
-      const time = `${formatTime(player.audio.currentTime)} / ${formatTime(player.audio.duration)}`;
-      if (player.time.textContent !== time) player.time.textContent = time;
-    });
-  }
+  updateDuration();
 
   /* Measurement and animation coordinator */
 
@@ -1930,7 +1956,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     if (cinemaState.playing) syncCinemaVideos();
     updateCinemaProgress();
     updatePlayers();
-    stellarField.draw(now, reduceMotion);
+    const ambientOpacity = stellarField.draw(now, reduceMotion, starState.stars);
 
     let starPointerMoving = false;
     if (!reduceMotion && !starState.convergence) {
@@ -1942,7 +1968,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
 
     const starFrameInterval = scrolling || starState.convergence || starState.manualWarp || starPointerMoving ? 15 : 30;
     if (now - lastStarFrame >= starFrameInterval || reduceMotion) {
-      paintStars(now, cachedScrollY);
+      paintStars(now, cachedScrollY, ambientOpacity);
       lastStarFrame = now;
     }
 
@@ -1998,7 +2024,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     if (closingCanvas) resizeObserver.observe(closingCanvas);
     if (cinemaCanvas) resizeObserver.observe(cinemaCanvas);
     audioPlayers.forEach((player) => {
-      if (player.canvas) resizeObserver.observe(player.canvas);
+      if (player.visualizer) resizeObserver.observe(player.visualizer);
     });
   } else {
     window.addEventListener("resize", markLayoutDirty, { passive: true });

@@ -5,8 +5,7 @@ const mix = (start, end, fraction) => start + (end - start) * fraction;
 const ease = (value) => value * value * (3 - 2 * value);
 const color = (rgb, alpha) => `rgba(${rgb.join(",")},${alpha})`;
 const TAU = Math.PI * 2;
-const STARS_PER_STRING = 58;
-const STARS_PER_MARKER = 24;
+const PAGE_STARS = 420;
 
 export function analyzeVoice(buffer) {
   // Average adjacent samples before decimating to a speech analysis rate.
@@ -57,7 +56,7 @@ export function analyzeVoice(buffer) {
 }
 
 const PORUS_GOLD = [245, 217, 168];
-const STRING_INSET = 7;
+const DISK_TILT = -.18;
 const blend = (from, to, amount) => from.map((channel, i) => Math.round(mix(channel, to[i], amount)));
 
 function createLayer(canvas) {
@@ -95,172 +94,280 @@ function paintStar(context, x, y, radius, tint, opacity, glint) {
   context.fill();
 }
 
-function stringX(track, ratio) {
-  return STRING_INSET + ratio * (track.width - STRING_INSET * 2);
-}
-
-function updateString(track, elapsed, reducedMotion) {
+function updateVisualizer(track, elapsed, reducedMotion) {
   const { audio, voice } = track.player;
   const playing = !audio.paused && !audio.ended;
-  const progress = audio.duration > 0 ? clamp(audio.currentTime / audio.duration) : 0;
-  track.gather = reducedMotion ? 0 : clamp(track.gather + elapsed * (playing ? 1.45 : -1.12));
-  if (playing) track.progress = progress;
   track.playing = playing;
+  if (reducedMotion) {
+    track.level = 0;
+    return;
+  }
 
   const index = Math.floor(audio.currentTime * (voice?.framesPerSecond ?? 0));
   const current = voice?.frames[index];
-  const pitch = current?.hz || voice?.frames[index - 1]?.hz || voice?.frames[index + 1]?.hz;
-  const energy = ((voice?.frames[index - 1]?.level ?? 0) + 2 * (current?.level ?? 0)
-    + (voice?.frames[index + 1]?.level ?? 0)) / 4;
-  const target = playing && !reducedMotion ? energy : 0;
-  track.level = mix(track.level, target, 1 - Math.exp(-elapsed * (target > track.level ? 38 : 16)));
-  // Map the measured pitch to a visible oscillation without changing its contour.
-  if (pitch) track.frequency = mix(track.frequency, 2.2 + Math.log2(pitch / 70) * 1.52, 1 - Math.exp(-elapsed * 22));
+  const previous = voice?.frames[index - 1];
+  const next = voice?.frames[index + 1];
+  const pitch = current?.hz || previous?.hz || next?.hz;
+  const energy = ((previous?.level ?? 0) + 2 * (current?.level ?? 0) + (next?.level ?? 0)) / 4;
+  const target = playing ? energy : 0;
+  track.level = mix(track.level, target, 1 - Math.exp(-elapsed * (target > track.level ? 17 : 7)));
+  if (pitch) {
+    const frequency = 1.1 + Math.log2(pitch / 70) * 1.35;
+    track.frequency = mix(track.frequency, frequency, 1 - Math.exp(-elapsed * 12));
+  }
   track.phase = (track.phase + elapsed * track.frequency * TAU) % TAU;
-  const substeps = Math.max(1, Math.ceil(elapsed * 160));
-  const step = elapsed / substeps;
-
-  for (const star of track.stars) {
-    const position = star.ratio;
-    const arch = Math.sin(position * Math.PI);
-    const phase = track.phase - position * track.frequency * 2.4;
-    const displacement = track.level * Math.min(track.height * .56, 61) * arch
-      * (.8 * Math.sin(phase) + .2 * Math.sin(phase * 2 + position * Math.PI));
-    for (let index = 0; index < substeps; index += 1) {
-      star.velocity += (950 * (displacement - star.offset) - 24 * star.velocity) * step;
-      star.offset += star.velocity * step;
-    }
-    star.offset = Math.max(-track.height * .42, Math.min(track.height * .42, star.offset));
-  }
 }
 
-function paintString(track, reducedMotion) {
-  const { context, width, height, accent, stars } = track;
-  const middle = height / 2;
-  context.clearRect(0, 0, width, height);
-  const active = reducedMotion ? Number(track.playing) : ease(track.gather);
-  const glow = blend(PORUS_GOLD, accent, active);
-
-  context.beginPath();
-  for (const star of stars) {
-    const x = stringX(track, star.ratio);
-    const y = middle + (reducedMotion ? 0 : star.offset);
-    if (star.ratio === 0) context.moveTo(x, y);
-    else context.lineTo(x, y);
-  }
-  context.lineWidth = 5;
-  context.strokeStyle = color(glow, active * .13);
-  context.stroke();
-  context.lineWidth = 1;
-  context.strokeStyle = color(glow, .24 + active * .51);
-  context.stroke();
-
-  for (let i = 0; i < stars.length; i += 1) {
-    const star = stars[i];
-    const knot = i % 8 === 0 || i === stars.length - 1;
-    const opacity = knot ? .55 : .24;
-    paintStar(context, stringX(track, star.ratio), middle + (reducedMotion ? 0 : star.offset),
-      knot ? 1.4 : .85, glow, opacity * (reducedMotion ? 1 : 1 - active * .87), knot ? .65 : 0);
-  }
-}
-
-function markerPosition(track, reducedMotion) {
-  const sample = track.progress * (track.stars.length - 1);
-  const left = Math.floor(sample);
-  const offset = mix(track.stars[left].offset, track.stars[Math.ceil(sample)].offset, sample - left);
-  return { x: stringX(track, track.progress), y: track.height / 2 + (reducedMotion ? 0 : offset) };
-}
-
-function orbitPosition(star, track, seconds) {
-  const { x, y } = track.marker;
-  const angle = star.phase + seconds * (2.15 + star.orbit * .58);
-  const radius = (8 + 19 * star.orbit) * (.87 + track.level * .48);
-  const centerX = Math.max(22, Math.min(track.width - 22, x - 3));
+function projectParticle(star, track, seconds) {
+  const { radius, level, phase } = track;
+  // Smaller orbits move faster, following the shape of Keplerian rotation.
+  const angle = star.angle + seconds * 2.25 / star.orbit ** 1.5;
+  const ripple = Math.sin(phase - star.orbit * 4 + angle * 2) * level;
+  const distance = radius * (star.orbit - .06 * level + ripple * .075);
+  const x = Math.cos(angle) * distance;
+  const side = Math.sin(angle);
+  // Lift the far side around the event horizon to suggest gravitational lensing.
+  const lift = side < 0 ? radius * .59 * Math.exp(-((x / radius) ** 2)) * -side : 0;
   return {
-    x: centerX + Math.cos(angle) * radius,
-    y: y + Math.sin(angle) * radius * .66 + Math.cos(angle) * radius * .15
+    x: track.width / 2 + x,
+    y: track.height / 2 + side * distance * .28 + x * DISK_TILT - lift,
+    front: side >= 0,
+    brightness: .81 + side * .19,
+    heat: 1 - clamp((star.orbit - 1.1) / 1.5)
   };
+}
+
+function flightPoint(star, english, hindi, start, end, seconds, progress) {
+  const x = english.rect.left + start.x;
+  const y = english.rect.top + start.y;
+  const targetX = hindi.rect.left + end.x;
+  const targetY = hindi.rect.top + end.y;
+  const dx = targetX - x;
+  const dy = targetY - y;
+  const distance = Math.max(1, Math.hypot(dx, dy));
+  const sweep = Math.min(54, distance * .24) + star.bend * .34;
+  const next = projectParticle(star, english, seconds + .2);
+  const previous = projectParticle(star, hindi, seconds - .2);
+  const departure = Math.max(1, Math.hypot(next.x - start.x, next.y - start.y));
+  const arrival = Math.max(1, Math.hypot(previous.x - end.x, previous.y - end.y));
+  const handle = Math.min(108, distance * .29);
+
+  // The cubic starts and ends along the orbital tangents, with enough sweep
+  // to carry stars out of the first orbit and curl them into the second.
+  const controlX = x + (next.x - start.x) / departure * handle;
+  const controlY = y + (next.y - start.y) / departure * handle;
+  const approachX = targetX + (previous.x - end.x) / arrival * handle;
+  const approachY = targetY + (previous.y - end.y) / arrival * handle;
+  const remaining = 1 - progress;
+  const from = remaining ** 3;
+  const leaving = 3 * remaining ** 2 * progress;
+  const arriving = 3 * remaining * progress ** 2;
+  const to = progress ** 3;
+  const arc = 16 * (progress * remaining) ** 2 * sweep;
+  return {
+    x: x * from + controlX * leaving + approachX * arriving + targetX * to + dy / distance * arc,
+    y: y * from + controlY * leaving + approachY * arriving + targetY * to - dx / distance * arc
+  };
+}
+
+function paintBackDisk(track, reducedMotion) {
+  const { context, width, height, accent, radius, level } = track;
+  const active = reducedMotion ? Number(track.playing) : ease(track.gather);
+  track.tint = blend(PORUS_GOLD, accent, active);
+  track.light = .23 + active * (.36 + level * .34);
+  context.clearRect(0, 0, width, height);
+
+  context.save();
+  context.translate(width / 2, height / 2);
+  context.rotate(DISK_TILT);
+  context.scale(radius * 3.1, radius * 1.48);
+  const glow = context.createRadialGradient(0, 0, .12, 0, 0, 1);
+  glow.addColorStop(0, color(track.tint, track.light * .5));
+  glow.addColorStop(.5, color(track.tint, track.light * .19));
+  glow.addColorStop(1, color(track.tint, 0));
+  context.fillStyle = glow;
+  context.fillRect(-1, -1, 2, 2);
+  context.restore();
+
+  context.save();
+  context.translate(width / 2, height / 2);
+  for (let band = 0; band < 3; band += 1) {
+    context.beginPath();
+    context.ellipse(0, 0, radius * (1.46 + band * .19), radius * (.98 + band * .1), DISK_TILT, Math.PI, TAU);
+    context.lineWidth = band === 0 ? 2 : 1;
+    context.strokeStyle = color(track.tint, track.light * (.69 - band * .2));
+    context.stroke();
+  }
+  context.restore();
+}
+
+function paintEventHorizon(track) {
+  const { context, width, height, radius, tint, light, level, phase } = track;
+  context.save();
+  context.translate(width / 2, height / 2);
+  context.beginPath();
+  context.arc(0, 0, radius * .89, 0, TAU);
+  context.fillStyle = "#020305";
+  context.fill();
+  context.lineWidth = 1.1;
+  context.strokeStyle = color(blend(tint, WHITE, .37), light * .82);
+  context.stroke();
+
+  for (let band = 0; band < 4; band += 1) {
+    const ripple = Math.sin(phase - band * .75) * level * .033;
+    context.beginPath();
+    context.ellipse(0, 0, radius * (1.23 + band * .29), radius * (.26 + band * .075 + ripple), DISK_TILT, 0, Math.PI);
+    context.lineWidth = 1.25 + (3 - band) * light * .48;
+    context.strokeStyle = color(blend(tint, WHITE, .39 - band * .1), light * (.96 - band * .16));
+    context.stroke();
+  }
+  context.restore();
 }
 
 export function createStellarField(canvas, players, random) {
   const sky = createLayer(canvas);
-  const stars = Array.from({ length: 240 }, (_, index) => ({
+  const makeOrbit = () => ({
+    bend: (random() - .5) * 154, delay: random() * .38,
+    angle: random() * TAU, orbit: 1.07 + random() ** 1.25 * 1.48, scatter: Math.sqrt(random())
+  });
+  const stars = Array.from({ length: PAGE_STARS }, () => ({
     x: random(), y: random(), phase: random() * TAU,
-    blink: .7 + random() * 1.7, size: .48 + random() ** 2 * 1.05,
-    bend: (random() - .5) * 144, delay: random() * .26,
-    track: index < (STARS_PER_STRING + STARS_PER_MARKER) * 2 ? index % 2 : -1,
-    ratio: Math.floor(index / 2) / (STARS_PER_STRING - 1),
-    orbit: clamp((Math.floor(index / 2) - STARS_PER_STRING + 1) / STARS_PER_MARKER),
-    offset: 0, velocity: 0
+    blink: .7 + random() * 1.7, size: .52 + random() ** 2 * 1.17,
+    ...makeOrbit()
   }));
+  const skyOrbits = [];
   const tracks = players.map((player, index) => ({
-    ...createLayer(player.string), player, accent: ACCENTS[index],
-    stars: stars.filter(star => star.track === index && !star.orbit), rect: null, marker: null,
-    progress: 0, playing: false, gather: 0, phase: 0, frequency: 3, level: 0
+    ...createLayer(player.visualizer), player, accent: ACCENTS[index], rect: null,
+    playing: false, gather: 0, phase: 0, frequency: 2, level: 0, radius: 0, foreground: []
   }));
   let previousTime = 0;
+  let gather = 0;
+  let handoff = 0;
+  let lastPlaying = -1;
+  let releaseAt = 0;
 
   function measure() {
     resizeLayer(sky, document.documentElement.clientWidth, window.innerHeight);
     for (const track of tracks) {
-      resizeLayer(track, track.canvas.clientWidth, track.canvas.clientHeight);
+      if (track.canvas) resizeLayer(track, track.canvas.clientWidth, track.canvas.clientHeight);
     }
   }
 
-  function draw(now, reducedMotion) {
-    if (!sky.context || !sky.width || !sky.height) return;
+  function draw(now, reducedMotion, backgroundStars) {
+    if (!sky.context || !sky.width || !sky.height) return 1;
     const elapsed = previousTime ? Math.min(Math.max(0, (now - previousTime) / 1000), .05) : 0;
     previousTime = now;
     const seconds = now / 1000;
     sky.context.clearRect(0, 0, sky.width, sky.height);
 
-    // The strings and their bound stars share a canvas inside each card. The
-    // viewport canvas only carries background stars and stars still in flight.
+    const playing = tracks.findIndex(track => track.context && track.width
+      && !track.player.audio.paused && !track.player.audio.ended);
+    const entering = playing >= 0;
+    if (entering) releaseAt = 0;
+    else if (lastPlaying >= 0 && tracks[lastPlaying].player.audio.ended) releaseAt = now + 360;
+    lastPlaying = playing;
+
+    const previousGather = gather;
+    if (reducedMotion) gather = 0;
+    else if (entering) gather = clamp(gather + elapsed * .81);
+    else if (now >= releaseAt) gather = clamp(gather - elapsed * .73);
+
+    if (entering) {
+      if (!previousGather) handoff = playing;
+      else handoff = clamp(handoff + (playing === 0 ? -elapsed : elapsed) * .78);
+    }
+    const ambientOpacity = 1 - ease(clamp(gather * 2.6));
+    const [english, hindi] = tracks;
+
     for (const track of tracks) {
       if (!track.context || !track.width) continue;
-      updateString(track, elapsed, reducedMotion);
+      updateVisualizer(track, elapsed, reducedMotion);
+      track.gather = gather * (track === tracks[0] ? 1 - handoff : handoff);
       track.rect = track.canvas.getBoundingClientRect();
-      track.marker = markerPosition(track, reducedMotion);
       track.visible = track.rect.bottom > 0 && track.rect.top < sky.height;
-      if (track.visible) paintString(track, reducedMotion);
+      track.radius = Math.min(track.height * .28, track.width * .13);
+      track.foreground.length = 0;
+      if (track.visible) paintBackDisk(track, reducedMotion);
+    }
+
+    function paintParticle(star, orbit, ambientAlpha, ambientTint, ambientSize, sparkle, opacity) {
+      const ambientX = sky.width * star.x;
+      const ambientY = sky.height * star.y;
+      const ambientGlint = ambientSize > 1.2 ? sparkle : 0;
+      // The inner, faster orbits hold on a little longer before transferring.
+      const delay = orbit.delay * .43 + (2.55 - orbit.orbit) * .038;
+      const towardHindi = ease(clamp((handoff - delay) / (1 - delay * 2)));
+      const destination = towardHindi < .5 ? english : hindi;
+      if (!destination?.rect || !gather) {
+        paintStar(sky.context, ambientX, ambientY, ambientSize, ambientTint, ambientAlpha * opacity, ambientGlint);
+        return;
+      }
+
+      const capture = ease(clamp((gather - orbit.delay) / (1 - orbit.delay)));
+      const landing = projectParticle(orbit, destination, seconds);
+      const blendAway = Math.min(towardHindi, 1 - towardHindi);
+      const crossing = blendAway > 0 && english.rect && hindi.rect;
+      let targetX = destination.rect.left + landing.x;
+      let targetY = destination.rect.top + landing.y;
+      let foreground = landing.brightness;
+      let heat = landing.heat;
+      let diskTint = destination.accent;
+      if (crossing) {
+        const start = destination === english ? landing : projectParticle(orbit, english, seconds);
+        const end = destination === hindi ? landing : projectParticle(orbit, hindi, seconds);
+        const transfer = flightPoint(orbit, english, hindi, start, end, seconds, towardHindi);
+        // Let each star coast in its own direction near the midpoint before
+        // the second black hole gathers the cloud back into orbit.
+        const spread = ease(clamp(towardHindi / .44)) * ease(clamp((1 - towardHindi) / .44));
+        const angle = orbit.angle + towardHindi * .72;
+        const sideways = Math.cos(angle);
+        const vertical = Math.sin(angle);
+        const limitX = sideways > 0 ? sky.width - transfer.x : transfer.x;
+        const limitY = vertical > 0 ? sky.height - transfer.y : transfer.y;
+        const spreadX = Math.min(sky.width * .42, 250, Math.max(0, limitX - 8));
+        const spreadY = Math.min(sky.height * .23, 168, Math.max(0, limitY - 8));
+        targetX = transfer.x + sideways * spreadX * orbit.scatter * spread;
+        targetY = transfer.y + vertical * spreadY * orbit.scatter * spread;
+        foreground = mix(start.brightness, end.brightness, towardHindi);
+        heat = mix(start.heat, end.heat, towardHindi) * (1 - spread * .65);
+        diskTint = blend(blend(english.accent, hindi.accent, towardHindi), WHITE, spread * .78);
+      }
+      const dock = ease(clamp((capture - .88) / .12)) * (1 - ease(clamp(blendAway * 7)));
+      const curl = Math.sin(capture * Math.PI) * .23;
+      const x = mix(ambientX, targetX, capture) + (targetY - ambientY) * curl;
+      const y = mix(ambientY, targetY, capture) - (targetX - ambientX) * curl + curl * orbit.bend;
+      const radius = ambientSize * mix(1, foreground * (1.25 + heat * .75), capture);
+      const tint = blend(ambientTint, diskTint, capture * (.66 - heat * .28));
+      const alpha = mix(ambientAlpha, foreground * (.59 + heat * .25 + sparkle * .13), capture) * opacity;
+      const glint = mix(ambientGlint, foreground * sparkle, capture);
+
+      paintStar(sky.context, x, y, radius, tint, alpha * (1 - dock), glint);
+      if (!dock || !destination.visible) return;
+      const local = [x - destination.rect.left, y - destination.rect.top, radius, tint, alpha * dock, glint];
+      if (landing.front) destination.foreground.push(local);
+      else paintStar(destination.context, ...local);
     }
 
     for (const star of stars) {
-      const track = tracks[star.track];
       const sparkle = reducedMotion ? .56 : (.5 + .5 * Math.sin(seconds * star.blink + star.phase)) ** 1.7;
-      const ambientX = sky.width * star.x;
-      const ambientY = sky.height * star.y;
-      const dim = .11 + sparkle * .42;
-      if (!track?.rect || !track.gather) {
-        paintStar(sky.context, ambientX, ambientY, star.size, WHITE, dim, star.size > 1.2 ? sparkle : 0);
-        continue;
-      }
-
-      // Stagger arrival and release along the string, including at the end of the take.
-      const delay = star.delay * .65 + (star.orbit || star.ratio) * .13;
-      const capture = ease(clamp((track.gather - delay) / (1 - delay)));
-      const landing = star.orbit
-        ? orbitPosition(star, track, seconds)
-        : { x: stringX(track, star.ratio), y: track.height / 2 + star.offset };
-      const dock = ease(clamp((capture - .89) / .11));
-      const x = mix(ambientX, track.rect.left + landing.x, capture);
-      const y = mix(ambientY, track.rect.top + landing.y, capture) + Math.sin(capture * Math.PI) * star.bend;
-      const touched = star.orbit ? .45 + sparkle * .55 : Math.exp(-Math.abs(star.ratio - track.progress) * 12);
-      const radius = star.size + capture * (.45 + .42 * touched);
-      const tint = blend(WHITE, track.accent, capture * (star.orbit ? .6 + star.orbit * .4 : 1));
-      const opacity = mix(dim, .68 + sparkle * .3, capture);
-      const glint = mix(star.size > 1.2 ? sparkle : 0, .35 + touched * .65, capture);
-
-      paintStar(sky.context, x, y, radius, tint, opacity * (1 - dock), glint);
-      if (dock && track.visible) {
-        paintStar(track.context, x - track.rect.left, y - track.rect.top, radius, tint, opacity * dock, glint);
-      }
+      paintParticle(star, star, .11 + sparkle * .42, WHITE, star.size, sparkle, 1);
+    }
+    // Hand off the original ambient sky too, keeping each star's home position.
+    if (gather) {
+      backgroundStars.forEach((star, index) => {
+        skyOrbits[index] ??= makeOrbit();
+        const sparkle = .72 + .28 * Math.sin(seconds * star.speed + star.phase);
+        paintParticle(star, skyOrbits[index], star.alpha * sparkle, star.color, star.radius, sparkle, 1 - ambientOpacity);
+      });
     }
 
+    // The horizon occludes the far particles while the near ones pass in front.
     for (const track of tracks) {
-      if (!track.visible || !track.playing) continue;
-      paintStar(track.context, track.marker.x, track.marker.y, 2.5, WHITE, .92, 1);
+      if (!track.visible) continue;
+      paintEventHorizon(track);
+      for (const particle of track.foreground) paintStar(track.context, ...particle);
     }
+    return ambientOpacity;
   }
 
   return { measure, draw };
