@@ -7,52 +7,16 @@ const color = (rgb, alpha) => `rgba(${rgb.join(",")},${alpha})`;
 const TAU = Math.PI * 2;
 const PAGE_STARS = 420;
 
-export function analyzeVoice(buffer) {
-  // Average adjacent samples before decimating to a speech analysis rate.
-  const stride = Math.max(1, Math.round(buffer.sampleRate / 8000));
-  const rate = buffer.sampleRate / stride;
-  const channel = buffer.getChannelData(0);
-  const signal = new Float32Array(Math.floor(channel.length / stride));
-  for (let index = 0; index < signal.length; index += 1) {
-    for (let offset = 0; offset < stride; offset += 1) {
-      signal[index] += channel[index * stride + offset] / stride;
-    }
-  }
-
-  const hop = Math.round(rate * .03);
-  const windowSize = Math.round(rate * .025);
-  const minLag = Math.floor(rate / 390);
-  const maxLag = Math.ceil(rate / 70);
-  const differences = new Float32Array(maxLag + 1);
-  const frames = [];
-  for (let start = 0; start < signal.length; start += hop) {
-    let energy = 0;
-    for (let index = 0; index < windowSize; index += 1) {
-      energy += (signal[start + index] ?? 0) ** 2;
-    }
-    const level = Math.sqrt(energy / windowSize);
-    let hz = 0;
-    if (level > .012 && start + windowSize + maxLag <= signal.length) {
-      // YIN's cumulative mean difference favors the first strong period.
-      let sum = 0;
-      for (let lag = 1; lag <= maxLag; lag += 1) {
-        let squared = 0;
-        for (let index = start; index < start + windowSize; index += 1) {
-          squared += (signal[index] - signal[index + lag]) ** 2;
-        }
-        sum += squared;
-        differences[lag] = sum > 0 ? squared * lag / sum : 1;
-      }
-      for (let lag = minLag; lag < maxLag; lag += 1) {
-        if (differences[lag] >= .23) continue;
-        while (lag < maxLag && differences[lag + 1] < differences[lag]) lag += 1;
-        hz = rate / lag;
-        break;
-      }
-    }
-    frames.push({ hz, level: clamp(Math.sqrt(level) * 2.5) });
-  }
-  return { frames, framesPerSecond: rate / hop };
+// The listening section has a gentle drift around the comparison player.
+function ambientStarPosition(star, width, height, seconds, travel, still) {
+  if (still) return { x: star.x * width, y: star.y * height };
+  const depth = star.depth;
+  const phase = star.phase + seconds * (.23 + depth * .18);
+  const driftX = Math.sin(phase) * (3 + depth * 10);
+  const driftY = Math.cos(phase * .76) * (2 + depth * 7);
+  const x = star.x * width + driftX;
+  const y = star.y * height + driftY - travel * (.027 + depth * .051);
+  return { x, y: ((y % height) + height) % height };
 }
 
 const PORUS_GOLD = [245, 217, 168];
@@ -63,9 +27,9 @@ function createLayer(canvas) {
   return { canvas, context: canvas?.getContext("2d"), width: 0, height: 0 };
 }
 
-function resizeLayer(layer, width, height) {
+function resizeLayer(layer, width, height, pixelRatio) {
   if (!layer.context || !width || !height) return;
-  const scale = Math.min(window.devicePixelRatio || 1, 1.5);
+  const scale = Math.min(window.devicePixelRatio || 1, pixelRatio);
   const pixelWidth = Math.round(width * scale);
   const pixelHeight = Math.round(height * scale);
   if (layer.canvas.width !== pixelWidth || layer.canvas.height !== pixelHeight) {
@@ -104,11 +68,9 @@ function updateVisualizer(track, elapsed, reducedMotion) {
   }
 
   const index = Math.floor(audio.currentTime * (voice?.framesPerSecond ?? 0));
-  const current = voice?.frames[index];
-  const previous = voice?.frames[index - 1];
-  const next = voice?.frames[index + 1];
-  const pitch = current?.hz || previous?.hz || next?.hz;
-  const energy = ((previous?.level ?? 0) + 2 * (current?.level ?? 0) + (next?.level ?? 0)) / 4;
+  const pitch = voice?.pitch[index] || voice?.pitch[index - 1] || voice?.pitch[index + 1];
+  const energy = ((voice?.level[index - 1] ?? 0) + 2 * (voice?.level[index] ?? 0)
+    + (voice?.level[index + 1] ?? 0)) / (4 * 255);
   const target = playing ? energy : 0;
   track.level = mix(track.level, target, 1 - Math.exp(-elapsed * (target > track.level ? 17 : 7)));
   if (pitch) {
@@ -224,7 +186,7 @@ function paintEventHorizon(track) {
   context.restore();
 }
 
-export function createStellarField(canvas, players, random) {
+export function createStellarField(canvas, players, section, random) {
   const sky = createLayer(canvas);
   const makeOrbit = () => ({
     bend: (random() - .5) * 154, delay: random() * .38,
@@ -232,7 +194,7 @@ export function createStellarField(canvas, players, random) {
   });
   const stars = Array.from({ length: PAGE_STARS }, () => ({
     x: random(), y: random(), phase: random() * TAU,
-    blink: .7 + random() * 1.7, size: .52 + random() ** 2 * 1.17,
+    blink: .7 + random() * 1.7, size: .52 + random() ** 2 * 1.17, depth: .28 + random() * .72,
     ...makeOrbit()
   }));
   const skyOrbits = [];
@@ -245,31 +207,41 @@ export function createStellarField(canvas, players, random) {
   let handoff = 0;
   let lastPlaying = -1;
   let releaseAt = 0;
+  let staticDrawn = false;
+  let geometryDirty = true;
+  let fieldTop = 0;
+  let fieldOpacity = 0;
 
-  function measure() {
-    resizeLayer(sky, document.documentElement.clientWidth, window.innerHeight);
+  function measure(profile) {
+    staticDrawn = false;
+    geometryDirty = true;
+    resizeLayer(sky, document.documentElement.clientWidth, window.innerHeight, profile.pixelRatio);
     for (const track of tracks) {
-      if (track.canvas) resizeLayer(track, track.canvas.clientWidth, track.canvas.clientHeight);
+      if (track.canvas) resizeLayer(track, track.canvas.clientWidth, track.canvas.clientHeight, profile.pixelRatio);
     }
   }
 
-  function draw(now, reducedMotion, backgroundStars) {
+  function draw(now, reducedMotion, backgroundStars, profile, redraw, scrollY, originalStarOffset) {
     if (!sky.context || !sky.width || !sky.height) return 1;
     const elapsed = previousTime ? Math.min(Math.max(0, (now - previousTime) / 1000), .05) : 0;
     previousTime = now;
     const seconds = now / 1000;
-    sky.context.clearRect(0, 0, sky.width, sky.height);
-
-    for (const track of tracks) {
-      if (!track.context || !track.width) continue;
-      track.rect = track.canvas.getBoundingClientRect();
-      track.visible = track.rect.bottom > 0 && track.rect.top < sky.height;
-      track.radius = Math.min(track.height * .28, track.width * .13);
+    if (geometryDirty || redraw) {
+      geometryDirty = false;
+      fieldTop = section?.getBoundingClientRect().top ?? 0;
+      fieldOpacity = ease(clamp((sky.height - fieldTop) / (sky.height * .58)));
+      for (const track of tracks) {
+        if (!track.context || !track.width) continue;
+        track.rect = track.canvas.getBoundingClientRect();
+        track.visible = track.rect.bottom > 0 && track.rect.top < sky.height;
+        track.radius = Math.min(track.height * .28, track.width * .13);
+      }
     }
 
     const playing = tracks.findIndex(track => track.rect && !track.context.isContextLost?.()
       && !track.player.audio.paused && !track.player.audio.ended);
     const entering = playing >= 0;
+    const playbackChanged = playing !== lastPlaying;
     const active = tracks[playing];
     const center = active ? active.rect.top + active.rect.height / 2 : 0;
     const canGather = active && center > active.radius && center < sky.height - active.radius;
@@ -288,6 +260,10 @@ export function createStellarField(canvas, players, random) {
     }
     const ambientOpacity = 1 - ease(clamp(gather * 2.6));
     const [english, hindi] = tracks;
+    const still = reducedMotion || (!fieldOpacity && !gather && !canGather);
+    if (still && staticDrawn && !redraw && !playbackChanged) return ambientOpacity;
+    staticDrawn = still;
+    sky.context.clearRect(0, 0, sky.width, sky.height);
 
     for (const track of tracks) {
       if (!track.context || !track.width) continue;
@@ -297,16 +273,26 @@ export function createStellarField(canvas, players, random) {
       if (track.visible) paintBackDisk(track, reducedMotion);
     }
 
-    function paintParticle(star, orbit, ambientAlpha, ambientTint, ambientSize, sparkle, opacity) {
-      const ambientX = sky.width * star.x;
-      const ambientY = sky.height * star.y;
-      const ambientGlint = ambientSize > 1.2 ? sparkle : 0;
+    function paintParticle(star, orbit, ambientAlpha, ambientTint, ambientSize, sparkle, opacity, original = false) {
+      const position = original
+        ? { x: star.x * sky.width, y: star.y * sky.height }
+        : ambientStarPosition(star, sky.width, sky.height, seconds, scrollY, reducedMotion);
+      const offset = original ? originalStarOffset(star) : null;
+      const ambientX = position.x + (offset?.x ?? 0);
+      const ambientY = position.y + (offset?.y ?? 0);
+      const homeOpacity = original ? 1 : fieldOpacity * ease(clamp((ambientY - fieldTop) / (sky.height * .16)));
+      const detailed = profile.name === "full" || (profile.name === "balanced" && ambientSize > 1.1);
+      const ambientGlint = detailed && ambientSize > 1.2 ? sparkle : 0;
+      if (!gather) {
+        paintStar(sky.context, ambientX, ambientY, ambientSize, ambientTint, ambientAlpha * opacity * homeOpacity, ambientGlint);
+        return;
+      }
       // The inner, faster orbits hold on a little longer before transferring.
       const delay = orbit.delay * .43 + (2.55 - orbit.orbit) * .038;
       const towardHindi = ease(clamp((handoff - delay) / (1 - delay * 2)));
       const destination = towardHindi < .5 ? english : hindi;
-      if (!destination?.rect || !gather) {
-        paintStar(sky.context, ambientX, ambientY, ambientSize, ambientTint, ambientAlpha * opacity, ambientGlint);
+      if (!destination?.rect) {
+        paintStar(sky.context, ambientX, ambientY, ambientSize, ambientTint, ambientAlpha * opacity * homeOpacity, ambientGlint);
         return;
       }
 
@@ -345,8 +331,8 @@ export function createStellarField(canvas, players, random) {
       const y = mix(ambientY, targetY, capture) - (targetX - ambientX) * curl + curl * orbit.bend;
       const radius = ambientSize * mix(1, foreground * (1.25 + heat * .75), capture);
       const tint = blend(ambientTint, diskTint, capture * (.66 - heat * .28));
-      const alpha = mix(ambientAlpha, foreground * (.59 + heat * .25 + sparkle * .13), capture) * opacity;
-      const glint = mix(ambientGlint, foreground * sparkle, capture);
+      const alpha = mix(ambientAlpha * homeOpacity, foreground * (.59 + heat * .25 + sparkle * .13), capture) * opacity;
+      const glint = detailed ? mix(ambientGlint, foreground * sparkle, capture) : 0;
 
       paintStar(sky.context, x, y, radius, tint, alpha * (1 - dock), glint);
       if (!dock || !destination.visible) return;
@@ -355,8 +341,10 @@ export function createStellarField(canvas, players, random) {
       else paintStar(destination.context, ...local);
     }
 
-    for (const star of stars) {
-      const sparkle = reducedMotion ? .56 : (.5 + .5 * Math.sin(seconds * star.blink + star.phase)) ** 1.7;
+    const count = fieldOpacity || gather ? Math.round(stars.length * profile.particles) : 0;
+    for (let index = 0; index < count; index += 1) {
+      const star = stars[index];
+      const sparkle = still ? .56 : (.5 + .5 * Math.sin(seconds * star.blink + star.phase)) ** 1.7;
       paintParticle(star, star, .11 + sparkle * .42, WHITE, star.size, sparkle, 1);
     }
     // Hand off the original ambient sky too, keeping each star's home position.
@@ -364,7 +352,7 @@ export function createStellarField(canvas, players, random) {
       backgroundStars.forEach((star, index) => {
         skyOrbits[index] ??= makeOrbit();
         const sparkle = .72 + .28 * Math.sin(seconds * star.speed + star.phase);
-        paintParticle(star, skyOrbits[index], star.alpha * sparkle, star.color, star.radius, sparkle, 1 - ambientOpacity);
+        paintParticle(star, skyOrbits[index], star.alpha * sparkle, star.color, star.radius, sparkle, 1 - ambientOpacity, true);
       });
     }
 
@@ -377,5 +365,9 @@ export function createStellarField(canvas, players, random) {
     return ambientOpacity;
   }
 
-  return { measure, draw };
+  return {
+    measure,
+    draw,
+    inTransition: () => (gather > 0 && gather < 1) || (gather > 0 && handoff > 0 && handoff < 1)
+  };
 }

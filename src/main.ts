@@ -1,4 +1,5 @@
-import { analyzeVoice, createStellarField } from "./stellar-audio.js";
+import { createStellarField } from "./stellar-audio.js";
+import { animationProfiles, createAnimationQuality } from "./animation-quality.js";
 
 (() => {
   "use strict";
@@ -10,6 +11,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
   let pageVisible = !document.hidden;
   let rafId = 0;
   let lastStarFrame = 0;
+  let lastAmbientOpacity = 1;
   let lastExpressionFrame = 0;
   let lastClosingFrame = 0;
   let layoutDirty = true;
@@ -17,6 +19,14 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
   let cachedScrollY = window.scrollY;
   let lastScrollAt = Number.NEGATIVE_INFINITY;
   let lastJourney = Number.NaN;
+
+  let profile = animationProfiles.balanced;
+  root.dataset.animationQuality = profile.name;
+  const quality = createAnimationQuality(next => {
+    profile = next;
+    root.dataset.animationQuality = profile.name;
+    markLayoutDirty();
+  });
 
   root.classList.add("js");
   if (!reduceMotion) root.classList.add("motion-enabled");
@@ -70,7 +80,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     }
 
     const context = canvas.getContext("2d");
-    context.setTransform(dpr, 0, 0, dpr, 0, 0);
+    context?.setTransform(dpr, 0, 0, dpr, 0, 0);
     state.context = context;
     state.width = width;
     state.height = height;
@@ -1058,9 +1068,10 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
 
   function buildStars() {
     if (!starCanvas) return;
-    sizeCanvas(starCanvas, starState);
+    const changed = sizeCanvas(starCanvas, starState);
     const random = seeded(19770525);
     const count = Math.max(72, Math.min(250, Math.round(starState.width * starState.height / 7200)));
+    if (!changed && starState.stars.length === count) return;
     starState.stars = Array.from({ length: count }, () => {
       const tint = random();
       return {
@@ -1285,6 +1296,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     const centreY = height / 2;
     const farthest = Math.hypot(centreX, centreY);
     context.clearRect(0, 0, width, height);
+    if (!ambientOpacity && !starState.convergence) return;
 
     if (starState.convergence) {
       const flight = starState.convergence;
@@ -1431,7 +1443,6 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
 
   const cinemaSection = document.querySelector(".cinema-outer");
   const cinemaFrame = cinemaSection?.querySelector(".cinema");
-  const cinemaCanvas = cinemaSection?.querySelector(".cinema-canvas");
   const cinemaWaveCanvas = cinemaSection?.querySelector(".cinema-wave-canvas");
   const cinemaButton = cinemaSection?.querySelector(".cinema-play");
   const cinemaProgress = cinemaSection?.querySelector(".cinema-progress i");
@@ -1443,10 +1454,6 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
   const demoAnnouncement = cinemaSection?.querySelector("[data-demo-announcement]");
 
   const cinemaState = {
-    context: null,
-    width: 0,
-    height: 0,
-    dpr: 1,
     waveContext: null,
     waveWidth: 0,
     waveHeight: 0,
@@ -1457,15 +1464,13 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     scrollLanguage: "en",
     currentVideo: cinemaEnglish,
     playAttempt: 0,
-    playing: false,
-    startedAt: performance.now()
+    playing: false
   };
 
   function sizeCinemaCanvases() {
-    if (cinemaCanvas) sizeCanvas(cinemaCanvas, cinemaState, 1.5);
     if (cinemaWaveCanvas) {
       const waveState = {};
-      sizeCanvas(cinemaWaveCanvas, waveState, 1.5);
+      sizeCanvas(cinemaWaveCanvas, waveState, profile.pixelRatio);
       cinemaState.waveContext = waveState.context;
       cinemaState.waveWidth = waveState.width;
       cinemaState.waveHeight = waveState.height;
@@ -1473,6 +1478,13 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
   }
 
   const cinemaVideos = [cinemaEnglish, cinemaHindi].filter(Boolean);
+
+  function preloadCinema() {
+    for (const video of cinemaVideos) {
+      // Changing the preload hint lets an existing playback or seek continue.
+      if (video.preload !== "auto") video.preload = "auto";
+    }
+  }
 
   function videoForLanguage(language = cinemaState.language) {
     return language === "hi" ? cinemaHindi : cinemaEnglish;
@@ -1558,6 +1570,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
   }
 
   async function playCinemaAudio() {
+    preloadCinema();
     const active = cinemaState.currentVideo;
     if (!active) return;
     pauseManualPlayers();
@@ -1582,6 +1595,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
   }
 
   function changeCinemaLanguage(language) {
+    preloadCinema();
     cinemaState.requestedLanguage = language;
     syncCinemaVideos();
   }
@@ -1594,6 +1608,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     if (!cinemaSection) return;
     const rect = cinemaSection.getBoundingClientRect();
     cinemaState.visible = rect.top < window.innerHeight && rect.bottom > 0;
+    if (cinemaState.visible) preloadCinema();
     if (!cinemaState.visible || reduceMotion) return;
     const usable = Math.max(1, rect.height - window.innerHeight);
     const progress = clamp(-rect.top / usable);
@@ -1606,137 +1621,6 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     }
   }
 
-  const warmPalette = {
-    sky: [[6, 18, 29], [22, 67, 73], [182, 124, 82]],
-    accent: [92, 226, 180],
-    horizon: [232, 163, 61],
-    disc: [247, 221, 183]
-  };
-
-  const coolPalette = {
-    sky: [[8, 15, 33], [50, 47, 100], [116, 97, 168]],
-    accent: [177, 140, 255],
-    horizon: [114, 216, 237],
-    disc: [221, 212, 255]
-  };
-
-  function paintAuroraRibbon(context, width, height, seconds, color, index, alpha) {
-    const y = height * (0.16 + index * 0.075);
-    const sway = Math.sin(seconds * (0.11 + index * 0.025) + index * 1.7) * height * 0.04;
-    context.save();
-    context.globalCompositeOperation = "screen";
-    context.strokeStyle = rgb(color, alpha);
-    context.lineWidth = height * (0.045 + index * 0.012);
-    context.lineCap = "round";
-    context.beginPath();
-    context.moveTo(-width * 0.08, y + sway);
-    context.bezierCurveTo(
-      width * 0.2,
-      y - height * 0.13 - sway,
-      width * 0.48,
-      y + height * 0.12 + sway,
-      width * 0.72,
-      y - height * 0.03
-    );
-    context.bezierCurveTo(
-      width * 0.88,
-      y - height * 0.12,
-      width * 1.02,
-      y + height * 0.08,
-      width * 1.1,
-      y
-    );
-    context.stroke();
-    context.restore();
-  }
-
-  function paintCinemaScene(now) {
-    const context = cinemaState.context;
-    const width = cinemaState.width;
-    const height = cinemaState.height;
-    if (!context || !width || !height) return;
-
-    const seconds = (now - cinemaState.startedAt) / 1000;
-    const blend = smoothstep((cinemaState.progress - 0.16) / 0.7);
-    const skyTop = mixColor(warmPalette.sky[0], coolPalette.sky[0], blend);
-    const skyMiddle = mixColor(warmPalette.sky[1], coolPalette.sky[1], blend);
-    const skyBottom = mixColor(warmPalette.sky[2], coolPalette.sky[2], blend);
-    const accent = mixColor(warmPalette.accent, coolPalette.accent, blend);
-    const horizon = mixColor(warmPalette.horizon, coolPalette.horizon, blend);
-    const disc = mixColor(warmPalette.disc, coolPalette.disc, blend);
-
-    context.clearRect(0, 0, width, height);
-    const sky = context.createLinearGradient(0, 0, 0, height);
-    sky.addColorStop(0, rgb(skyTop));
-    sky.addColorStop(0.58, rgb(skyMiddle));
-    sky.addColorStop(1, rgb(skyBottom));
-    context.fillStyle = sky;
-    context.fillRect(0, 0, width, height);
-
-    const hazeX = width * 0.5 + Math.sin(seconds * 0.14) * width * 0.055;
-    const hazeY = height * 0.68 + Math.cos(seconds * 0.1) * height * 0.025;
-    const haze = context.createRadialGradient(hazeX, hazeY, 0, hazeX, hazeY, width * 0.56);
-    haze.addColorStop(0, rgb(horizon, 0.24));
-    haze.addColorStop(1, rgb(horizon, 0));
-    context.fillStyle = haze;
-    context.fillRect(0, 0, width, height);
-
-    paintAuroraRibbon(context, width, height, seconds, accent, 0, 0.11);
-    paintAuroraRibbon(context, width, height, seconds, mixColor(accent, [104, 216, 237], 0.45), 1, 0.075);
-    paintAuroraRibbon(context, width, height, seconds, mixColor(accent, [205, 138, 245], 0.55), 2, 0.055);
-
-    const discX = width * (0.5 + Math.sin(seconds * 0.075) * 0.045);
-    const discY = height * (0.43 - blend * 0.045);
-    const discRadius = Math.max(48, height * 0.095);
-    const discGlow = context.createRadialGradient(discX, discY, 0, discX, discY, discRadius * 3.4);
-    discGlow.addColorStop(0, rgb(disc, 0.76));
-    discGlow.addColorStop(0.32, rgb(disc, 0.25));
-    discGlow.addColorStop(1, rgb(disc, 0));
-    context.fillStyle = discGlow;
-    context.fillRect(discX - discRadius * 3.4, discY - discRadius * 3.4, discRadius * 6.8, discRadius * 6.8);
-    context.fillStyle = rgb(disc, 0.92);
-    context.beginPath();
-    context.arc(discX, discY, discRadius, 0, Math.PI * 2);
-    context.fill();
-
-    for (let index = 0; index < 44; index += 1) {
-      const x = ((index * 137.5 + seconds * 6) % (width + 50)) - 25;
-      const y = height * 0.26 + Math.sin(index * 1.7 + seconds * 0.35) * height * 0.14 + (index % 6) * height * 0.018;
-      const alpha = 0.08 + 0.13 * (0.5 + Math.sin(index * 1.3 + seconds) * 0.5);
-      context.fillStyle = rgb(disc, alpha);
-      context.beginPath();
-      context.arc(x, y, 0.8 + (index % 3) * 0.25, 0, Math.PI * 2);
-      context.fill();
-    }
-
-    function mountains(baseY, seed, color, amplitude) {
-      context.fillStyle = color;
-      context.beginPath();
-      context.moveTo(0, height);
-      context.lineTo(0, baseY);
-      const peaks = 10;
-      for (let index = 0; index <= peaks; index += 1) {
-        const x = index / peaks * width;
-        const noise = Math.sin(seed + index * 2.31) * 0.5 + 0.5;
-        const y = baseY - noise * height * amplitude + Math.sin(seconds * 0.07 + index) * 1.5;
-        context.lineTo(x, y);
-      }
-      context.lineTo(width, height);
-      context.closePath();
-      context.fill();
-    }
-
-    mountains(height * 0.76, 12.3, "rgba(9,18,28,0.56)", 0.2);
-    mountains(height * 0.84, 24.7, "rgba(6,13,23,0.76)", 0.19);
-    mountains(height * 0.92, 3.1, "rgba(3,9,16,0.94)", 0.16);
-
-    const foreground = context.createLinearGradient(0, height * 0.68, 0, height);
-    foreground.addColorStop(0, "rgba(2,7,12,0)");
-    foreground.addColorStop(1, "rgba(2,7,12,0.62)");
-    context.fillStyle = foreground;
-    context.fillRect(0, height * 0.68, width, height * 0.32);
-  }
-
   function paintCinemaWave(now) {
     const context = cinemaState.waveContext;
     const width = cinemaState.waveWidth;
@@ -1744,7 +1628,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     if (!context || !width || !height) return;
 
     context.clearRect(0, 0, width, height);
-    const bars = Math.max(42, Math.min(86, Math.round(width / 14)));
+    const bars = Math.round(Math.max(42, Math.min(86, Math.round(width / 14))) * profile.particles);
     const slot = width / bars;
     const barWidth = Math.max(1, slot * 0.52);
     const blend = smoothstep((cinemaState.progress - 0.16) / 0.7);
@@ -1765,8 +1649,10 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     const duration = Number.isFinite(audio.duration) ? audio.duration : 0;
     const progress = duration ? audio.currentTime / duration : 0;
     if (cinemaProgress) cinemaProgress.style.width = `${(progress * 100).toFixed(2)}%`;
-    if (timeCurrent) timeCurrent.textContent = formatTime(audio.currentTime);
-    if (timeTotal) timeTotal.textContent = formatTime(duration);
+    const current = formatTime(audio.currentTime);
+    const total = formatTime(duration);
+    if (timeCurrent && timeCurrent.textContent !== current) timeCurrent.textContent = current;
+    if (timeTotal && timeTotal.textContent !== total) timeTotal.textContent = total;
   }
 
   cinemaButton?.addEventListener("click", () => {
@@ -1795,11 +1681,10 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     visualizer: element.querySelector("[data-waveform]"),
     status: element.querySelector("[data-audio-status]"),
     label: element.querySelector("strong")?.textContent,
-    voice: null,
-    analysis: null
+    voice: null
   }));
   const stellarCanvas = document.querySelector(".stellar-field");
-  const stellarField = createStellarField(stellarCanvas, audioPlayers, seeded(82341));
+  const stellarField = createStellarField(stellarCanvas, audioPlayers, document.querySelector(".stellar-listen"), seeded(82341));
   for (const canvas of [stellarCanvas, ...audioPlayers.map(player => player.visualizer)]) {
     canvas?.addEventListener("contextrestored", markLayoutDirty);
   }
@@ -1811,20 +1696,12 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
   let selectedPlayer = audioPlayers[0];
   let hasSelectedTake = false;
   let comparisonDuration = 0;
-  let decodeContext = null;
-
-  async function analyzePlayer(player) {
-    const AudioContext = window.AudioContext || window.webkitAudioContext;
-    if (!AudioContext || !player.audio?.src) return;
-    try {
-      const response = await fetch(player.audio.src);
-      if (!response.ok) return;
-      decodeContext ??= new AudioContext();
-      const decoded = await decodeContext.decodeAudioData(await response.arrayBuffer());
-      player.voice = analyzeVoice(decoded);
-    } catch {
-      // Audio playback uses the media element independently of the visual analysis.
-    }
+  let voiceSamples;
+  function preloadVoiceSamples() {
+    voiceSamples ??= import("./voice-samples.json").then(({ default: samples }) => {
+      for (const player of audioPlayers) player.voice = samples[player.element.dataset.audioPlayer];
+      requestFrame();
+    }).catch(() => { voiceSamples = null; });
   }
 
   function updatePlayerState(player, error = "") {
@@ -1900,7 +1777,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     for (const event of ["loadedmetadata", "durationchange"]) audio.addEventListener(event, updateDuration);
     audio.addEventListener("play", () => {
       updatePlayerState(player);
-      if (!player.analysis) player.analysis = analyzePlayer(player);
+      preloadVoiceSamples();
       requestFrame();
     });
     for (const event of ["playing", "timeupdate"]) audio.addEventListener(event, requestFrame);
@@ -1925,7 +1802,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     if (closingCanvas) buildClosingStars();
     updateMobileHistoryProgress();
     sizeCinemaCanvases();
-    stellarField.measure();
+    stellarField.measure(profile);
     updateHistory();
     updatePlayers();
   }
@@ -1946,6 +1823,11 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     if (!pageVisible) return;
     const anyAudio = cinemaState.playing || audioPlayers.some((player) => player.audio && !player.audio.paused);
     if (!reduceMotion || anyAudio) requestFrame();
+    if (!reduceMotion) {
+      quality.sample(now);
+      if (!stellarField.inTransition() && !starState.convergence && !starState.manualWarp) quality.apply(now);
+    }
+    const redraw = layoutDirty || scrollDirty;
     if (layoutDirty) measureAll();
 
     const scrolling = scrollDirty || now - lastScrollAt < 150;
@@ -1960,10 +1842,12 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     updateSuitePointer();
     const expressionPointerMoving = updateExpressionPointer();
     const closingPointerMoving = updateClosingPointer();
-    if (cinemaState.playing) syncCinemaVideos();
-    updateCinemaProgress();
+    if (cinemaState.playing) {
+      if (cinemaState.requestedLanguage !== cinemaState.language) syncCinemaVideos();
+      updateCinemaProgress();
+    }
     updatePlayers();
-    const ambientOpacity = stellarField.draw(now, reduceMotion, starState.stars);
+    const ambientOpacity = stellarField.draw(now, reduceMotion, starState.stars, profile, redraw, cachedScrollY, starPointerOffset);
 
     let starPointerMoving = false;
     if (!reduceMotion && !starState.convergence) {
@@ -1974,9 +1858,10 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     }
 
     const starFrameInterval = scrolling || starState.convergence || starState.manualWarp || starPointerMoving ? 15 : 30;
-    if (now - lastStarFrame >= starFrameInterval || reduceMotion) {
+    if (redraw || now - lastStarFrame >= starFrameInterval || ambientOpacity !== lastAmbientOpacity || reduceMotion) {
       paintStars(now, cachedScrollY, ambientOpacity);
       lastStarFrame = now;
+      lastAmbientOpacity = ambientOpacity;
     }
 
     const expressionHighRate = expressionPointerMoving
@@ -1997,8 +1882,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
       lastClosingFrame = now;
     }
 
-    if (cinemaState.visible) {
-      paintCinemaScene(now);
+    if (cinemaState.visible && (profile.name !== "light" || cinemaState.playing || redraw)) {
       paintCinemaWave(now);
     }
   }
@@ -2026,7 +1910,6 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     if (historyTrack) resizeObserver.observe(historyTrack);
     if (expressionCanvas) resizeObserver.observe(expressionCanvas);
     if (closingCanvas) resizeObserver.observe(closingCanvas);
-    if (cinemaCanvas) resizeObserver.observe(cinemaCanvas);
     audioPlayers.forEach((player) => {
       if (player.visualizer) resizeObserver.observe(player.visualizer);
     });
@@ -2036,6 +1919,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
 
   function handleMotionPreference(event) {
     reduceMotion = event.matches;
+    quality.reset();
     root.classList.toggle("motion-enabled", !reduceMotion);
     if (reduceMotion) {
       const activeSuiteRow = suitePointerState.row;
@@ -2086,8 +1970,8 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
 
   document.addEventListener("visibilitychange", () => {
     pageVisible = !document.hidden;
+    quality.reset();
     if (pageVisible) {
-      cinemaState.startedAt = performance.now();
       requestFrame();
     } else if (rafId) {
       cancelAnimationFrame(rafId);
@@ -2095,12 +1979,16 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     }
   });
 
-  if ("IntersectionObserver" in window && cinemaSection) {
-    const cinemaVisibilityObserver = new IntersectionObserver((entries) => {
-      cinemaState.visible = entries.some((entry) => entry.isIntersecting);
-      if (cinemaState.visible) requestFrame();
-    }, { rootMargin: "20% 0px" });
-    cinemaVisibilityObserver.observe(cinemaSection);
+  if ("IntersectionObserver" in window) {
+    const mediaObserver = new IntersectionObserver((entries, observer) => {
+      for (const entry of entries) if (entry.isIntersecting) {
+        if (entry.target === comparison) preloadVoiceSamples();
+        else preloadCinema();
+        observer.unobserve(entry.target);
+      }
+    }, { rootMargin: "650px 0px" });
+    if (cinemaSection) mediaObserver.observe(cinemaSection);
+    if (comparison) mediaObserver.observe(comparison);
   }
 
   if ("IntersectionObserver" in window && expressionField) {

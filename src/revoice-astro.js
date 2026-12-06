@@ -1,8 +1,25 @@
+import { animationProfiles, createAnimationQuality } from "./animation-quality.js";
+
 const motion = matchMedia('(prefers-reduced-motion: reduce)');
 const toggle = document.querySelector('[data-astro-toggle]');
 const finePointer = matchMedia('(hover: hover) and (pointer: fine)');
 const scenes = [];
+const resizeScenes = [];
 let paused = motion.matches;
+let profile = animationProfiles.balanced;
+let lastScrollAt = -Infinity;
+let transferActive = false;
+document.documentElement.dataset.animationQuality = profile.name;
+const quality = createAnimationQuality(next => {
+  profile = next;
+  document.documentElement.dataset.animationQuality = profile.name;
+  for (const resize of resizeScenes) resize();
+});
+
+function sampleQuality(now) {
+  quality.sample(now);
+  if (!transferActive && now - lastScrollAt > 150) quality.apply(now);
+}
 
 function seeded(seed) {
   const value = Math.sin(seed) * 43758.5453;
@@ -30,6 +47,7 @@ for (const canvas of document.querySelectorAll('[data-astro-canvas]')) {
         cursor.ready = true;
       }
       cursor.active = true;
+      syncScene();
     }, { passive: true });
 
     function releasePointer() {
@@ -63,11 +81,18 @@ for (const canvas of document.querySelectorAll('[data-astro-canvas]')) {
       color,
       size: .38 + seeded(index * 9.1 + 45) ** 3 * 1.5,
       brightness: .24 + seeded(index * 13.1 + 28) * .58,
+      priority: seeded(index * 159.8 + 76),
     };
   }).sort((first, second) => first.color - second.color);
 
+  const galaxyProfiles = Object.fromEntries(Object.values(animationProfiles).map(quality => [
+    quality.name, galaxy.filter(star => star.priority <= quality.particles)
+  ]));
   const handoff = hero && createWaveformHandoff(canvas, galaxy);
-  if (handoff) scenes.push(handoff.schedule);
+  if (handoff) {
+    scenes.push(handoff.schedule);
+    resizeScenes.push(handoff.invalidate);
+  }
 
   let width = 1;
   let height = 1;
@@ -105,7 +130,7 @@ for (const canvas of document.querySelectorAll('[data-astro-canvas]')) {
     context.rotate(tilt);
     context.scale(scale, scale);
     let previousColor = -1;
-    for (const star of galaxy) {
+    for (const star of galaxyProfiles[profile.name]) {
       const angle = star.angle + elapsed * (.035 + (1 - star.radius) * .016);
       const distance = star.radius * radius;
       let x = Math.cos(angle) * distance;
@@ -142,7 +167,9 @@ for (const canvas of document.querySelectorAll('[data-astro-canvas]')) {
     context.clearRect(0, 0, width, height);
     const offsetX = (cursor.x / width - .5) * 21 * cursor.strength;
     const offsetY = (cursor.y / height - .5) * 16 * cursor.strength;
-    for (const star of field) {
+    const count = Math.round(field.length * profile.particles);
+    for (let index = 0; index < count; index += 1) {
+      const star = field[index];
       const x = ((star.x + elapsed * (.00015 + star.depth * .00025)) % 1) * width + offsetX * star.depth;
       const size = .6 + star.depth ** 4 * 1.9;
       context.globalAlpha = (.74 + .26 * Math.sin(elapsed * .8 + star.phase))
@@ -152,19 +179,22 @@ for (const canvas of document.querySelectorAll('[data-astro-canvas]')) {
     }
     context.globalAlpha = 1;
     if (hero) drawGalaxy();
-    handoff?.schedule();
   }
 
   function animate(now) {
-    if (now - previous >= 32) {
-      elapsed += Math.min((now - previous) / 1000, .05);
-      previous = now;
-      cursor.x += (cursor.targetX - cursor.x) * .23;
-      cursor.y += (cursor.targetY - cursor.y) * .23;
-      cursor.strength += ((cursor.active ? 1 : 0) - cursor.strength) * .15;
-      draw();
-    }
-    frame = requestAnimationFrame(animate);
+    frame = 0;
+    if (paused || !visible || document.hidden) return;
+    const delta = Math.min((now - previous) / 1000, .05);
+    elapsed += delta;
+    previous = now;
+    const pointerResponse = 1 - .77 ** (delta * 30);
+    const strengthResponse = 1 - .85 ** (delta * 30);
+    cursor.x += (cursor.targetX - cursor.x) * pointerResponse;
+    cursor.y += (cursor.targetY - cursor.y) * pointerResponse;
+    cursor.strength += ((cursor.active ? 1 : 0) - cursor.strength) * strengthResponse;
+    draw();
+    sampleQuality(now);
+    syncScene();
   }
 
   function syncScene() {
@@ -173,8 +203,8 @@ for (const canvas of document.querySelectorAll('[data-astro-canvas]')) {
       cursor.ready = false;
       cancelAnimationFrame(frame);
       frame = 0;
-    } else if (!frame) {
-      previous = performance.now();
+    } else if (!frame && (profile.name !== "light" || cursor.active || cursor.strength > .01)) {
+      if (!previous || performance.now() - previous > 100) previous = performance.now();
       frame = requestAnimationFrame(animate);
     }
   }
@@ -182,13 +212,15 @@ for (const canvas of document.querySelectorAll('[data-astro-canvas]')) {
   function resize() {
     width = canvas.clientWidth || 1;
     height = canvas.clientHeight || 1;
-    const ratio = Math.min(devicePixelRatio || 1, 1.5);
+    const ratio = Math.min(devicePixelRatio || 1, profile.pixelRatio);
     canvas.width = Math.round(width * ratio);
     canvas.height = Math.round(height * ratio);
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
-    draw();
+    if (visible) draw();
+    syncScene();
   }
 
+  resizeScenes.push(resize);
   new ResizeObserver(resize).observe(canvas);
   if ('IntersectionObserver' in window) {
     new IntersectionObserver(([entry]) => {
@@ -279,7 +311,7 @@ function createWaveformHandoff(source, galaxy) {
   }
 
   function measure() {
-    const ratio = Math.min(devicePixelRatio || 1, 1.5);
+    const ratio = Math.min(devicePixelRatio || 1, profile.pixelRatio);
     overlay.width = Math.round(innerWidth * ratio);
     overlay.height = Math.round(innerHeight * ratio);
     context.setTransform(ratio, 0, 0, ratio, 0, 0);
@@ -315,6 +347,7 @@ function createWaveformHandoff(source, galaxy) {
   }
 
   function restore() {
+    transferActive = false;
     if (!faded) return;
     source.style.removeProperty('opacity');
     [...tracks, studioWave].forEach(track => track.style.removeProperty('opacity'));
@@ -333,6 +366,7 @@ function createWaveformHandoff(source, galaxy) {
     const { start, end, pageTop, left, waveBounds, studioStart, studioEnd, eclipseStart, eclipseEnd, chipStart, chipEnd,
       craftTop, craftStart, craftEnd, craftWidth, craftHeight, craftLeft } = geometry;
     const still = paused || motion.matches;
+    const light = profile.name === "light";
     const towardChip = Boolean(die) && scrollY >= chipStart;
     const towardEclipse = Boolean(eclipse) && scrollY >= eclipseStart && !towardChip;
     const belowStudio = scrollY >= craftStart && !towardEclipse && !towardChip;
@@ -352,23 +386,25 @@ function createWaveformHandoff(source, galaxy) {
     }
     backdrop.style.opacity = String(still ? 1 : smooth(.78, 1, craftProgress) * (1 - .85 * smooth(0, .46, eclipseProgress)));
     const craftVisible = craftTop < scrollY + innerHeight && craftTop + craftHeight > scrollY;
-    const shooting = craftVisible && !still && craftProgress >= 1;
+    const shooting = craftVisible && !still && !light && craftProgress >= 1;
     if (shooting && previousSkyFrame !== null) skyTime += Math.min(now - previousSkyFrame, 50);
     previousSkyFrame = shooting ? now : null;
     if (craftVisible) {
-      if (now - lastSparkle > 32 || still) {
+      if (lastSparkle === -Infinity || (!light && now - lastSparkle >= profile.ambientInterval) || still) {
         lastSparkle = now;
         backdropContext.clearRect(0, 0, craftWidth, craftHeight);
         backdropContext.fillStyle = '#f0b859';
-        for (const star of settledStars) {
-          const glint = still ? .58 : .38 + .62 * ((Math.sin(now / 950 + star.phase) + 1) / 2) ** 3;
+        const count = Math.round(settledStars.length * profile.particles);
+        for (let index = 0; index < count; index += 1) {
+          const star = settledStars[index];
+          const glint = still || light ? .58 : .38 + .62 * ((Math.sin(now / 950 + star.phase) + 1) / 2) ** 3;
           backdropContext.globalAlpha = star.brightness * glint;
           backdropContext.fillRect(star.x * craftWidth, star.y * craftHeight, star.size, star.size);
         }
         if (shooting) drawShootingStar(craftWidth, craftHeight);
         backdropContext.globalAlpha = 1;
       }
-      if (!still) schedule();
+      if (!still && !light) schedule();
     }
     if (still) {
       restore();
@@ -382,9 +418,12 @@ function createWaveformHandoff(source, galaxy) {
     else if (headingToStudio) t = (scrollY - studioStart) / (studioEnd - studioStart);
     if (t <= 0 || t >= 1) {
       restore();
+      sampleQuality(now);
       return;
     }
 
+    transferActive = true;
+    sampleQuality(now);
     overlay.hidden = false;
     faded = true;
     const departure = smooth(0, .46, t);
@@ -409,6 +448,7 @@ function createWaveformHandoff(source, galaxy) {
       const cosTilt = Math.cos(-.14);
       const sinTilt = Math.sin(-.14);
       for (const { star, position, drift, release, orbit } of particles) {
+        if (star.priority > profile.particles) continue;
         const flight = smooth(release, .93, t);
         const scatter = Math.sin(Math.PI * flight);
         const ring = ringRadius + (position - .5) * 7;
@@ -439,6 +479,7 @@ function createWaveformHandoff(source, galaxy) {
       const ringY = disc.top + disc.height / 2;
       const ringRadius = disc.width / 2 + 1.5;
       for (const { star, position, drift, release, settled, orbit } of particles) {
+        if (star.priority > profile.particles) continue;
         const flight = smooth(release, .93, t);
         const scatter = Math.sin(Math.PI * flight);
         const angle = orbit + (1 - flight) * 1.4;
@@ -460,6 +501,8 @@ function createWaveformHandoff(source, galaxy) {
     }
 
     for (const { star, row, column, position, drift, release, settled } of particles) {
+      if (star.priority > profile.particles) continue;
+      if (!headingToStudio && !belowStudio && star.screenX === undefined) continue;
       const demoBar = waveBounds[row][column];
       const studioBars = waveBounds.at(-1);
       const studioBar = studioBars[column % studioBars.length];
@@ -494,7 +537,10 @@ function createWaveformHandoff(source, galaxy) {
     schedule();
   }
 
-  window.addEventListener('scroll', schedule, { passive: true });
+  window.addEventListener('scroll', () => {
+    lastScrollAt = performance.now();
+    schedule();
+  }, { passive: true });
   window.addEventListener('resize', invalidate, { passive: true });
   const observer = new ResizeObserver(invalidate);
   observer.observe(source);
@@ -510,7 +556,7 @@ function createWaveformHandoff(source, galaxy) {
   waveObserver.observe(studioWave, { subtree: true, attributes: true, attributeFilter: ['style'] });
   // Ignore the handoff's own opacity updates on the waveform itself.
   document.fonts.ready.then(invalidate);
-  return { schedule };
+  return { schedule, invalidate };
 }
 
 function sync() {
@@ -527,5 +573,8 @@ motion.addEventListener('change', event => {
   paused = event.matches;
   sync();
 });
-document.addEventListener('visibilitychange', sync);
+document.addEventListener('visibilitychange', () => {
+  quality.reset();
+  sync();
+});
 sync();
