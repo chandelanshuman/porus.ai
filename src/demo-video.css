@@ -37,6 +37,8 @@
 }
 
 .porus-video-take video {
+  position: relative;
+  z-index: 13;
   display: block;
   width: 100%;
   aspect-ratio: 16 / 9;

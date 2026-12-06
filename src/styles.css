@@ -1024,6 +1024,7 @@ body.auth-starflight .aurora {
 .cinema-pin {
   position: sticky;
   top: 0;
+  z-index: 10;
   height: 100vh;
   overflow: hidden;
 }
