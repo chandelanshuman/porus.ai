@@ -1798,7 +1798,11 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
     voice: null,
     analysis: null
   }));
-  const stellarField = createStellarField(document.querySelector(".stellar-field"), audioPlayers, seeded(82341));
+  const stellarCanvas = document.querySelector(".stellar-field");
+  const stellarField = createStellarField(stellarCanvas, audioPlayers, seeded(82341));
+  for (const canvas of [stellarCanvas, ...audioPlayers.map(player => player.visualizer)]) {
+    canvas?.addEventListener("contextrestored", markLayoutDirty);
+  }
 
   const comparison = document.querySelector("[data-audio-comparison]");
   const playhead = comparison?.querySelector("#stellar-playhead");
@@ -1899,6 +1903,7 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
       if (!player.analysis) player.analysis = analyzePlayer(player);
       requestFrame();
     });
+    for (const event of ["playing", "timeupdate"]) audio.addEventListener(event, requestFrame);
     for (const event of ["pause", "ended", "seeked"]) {
       audio.addEventListener(event, () => {
         updatePlayerState(player);
@@ -1939,6 +1944,8 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
   function tick(now) {
     rafId = 0;
     if (!pageVisible) return;
+    const anyAudio = cinemaState.playing || audioPlayers.some((player) => player.audio && !player.audio.paused);
+    if (!reduceMotion || anyAudio) requestFrame();
     if (layoutDirty) measureAll();
 
     const scrolling = scrollDirty || now - lastScrollAt < 150;
@@ -1994,9 +2001,6 @@ import { analyzeVoice, createStellarField } from "./stellar-audio.js";
       paintCinemaScene(now);
       paintCinemaWave(now);
     }
-
-    const anyAudio = cinemaState.playing || audioPlayers.some((player) => player.audio && !player.audio.paused);
-    if (!reduceMotion || anyAudio) requestFrame();
   }
 
   function requestFrame() {

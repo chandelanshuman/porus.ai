@@ -260,17 +260,27 @@ export function createStellarField(canvas, players, random) {
     const seconds = now / 1000;
     sky.context.clearRect(0, 0, sky.width, sky.height);
 
-    const playing = tracks.findIndex(track => track.context && track.width
+    for (const track of tracks) {
+      if (!track.context || !track.width) continue;
+      track.rect = track.canvas.getBoundingClientRect();
+      track.visible = track.rect.bottom > 0 && track.rect.top < sky.height;
+      track.radius = Math.min(track.height * .28, track.width * .13);
+    }
+
+    const playing = tracks.findIndex(track => track.rect && !track.context.isContextLost?.()
       && !track.player.audio.paused && !track.player.audio.ended);
     const entering = playing >= 0;
+    const active = tracks[playing];
+    const center = active ? active.rect.top + active.rect.height / 2 : 0;
+    const canGather = active && center > active.radius && center < sky.height - active.radius;
     if (entering) releaseAt = 0;
     else if (lastPlaying >= 0 && tracks[lastPlaying].player.audio.ended) releaseAt = now + 360;
     lastPlaying = playing;
 
     const previousGather = gather;
     if (reducedMotion) gather = 0;
-    else if (entering) gather = clamp(gather + elapsed * .81);
-    else if (now >= releaseAt) gather = clamp(gather - elapsed * .73);
+    else if (canGather) gather = clamp(gather + elapsed * .81);
+    else if (entering || now >= releaseAt) gather = clamp(gather - elapsed * .73);
 
     if (entering) {
       if (!previousGather) handoff = playing;
@@ -283,9 +293,6 @@ export function createStellarField(canvas, players, random) {
       if (!track.context || !track.width) continue;
       updateVisualizer(track, elapsed, reducedMotion);
       track.gather = gather * (track === tracks[0] ? 1 - handoff : handoff);
-      track.rect = track.canvas.getBoundingClientRect();
-      track.visible = track.rect.bottom > 0 && track.rect.top < sky.height;
-      track.radius = Math.min(track.height * .28, track.width * .13);
       track.foreground.length = 0;
       if (track.visible) paintBackDisk(track, reducedMotion);
     }
