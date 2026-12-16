@@ -1,0 +1,120 @@
+<!doctype html>
+<html lang="en">
+  <head>
+    <meta charset="utf-8" />
+    <meta name="viewport" content="width=device-width, initial-scale=1" />
+    <title>Porus Revoice for Claude · Private beta</title>
+    <meta
+      name="description"
+      content="Compare an English clip with its Hindi dub and apply to try the Porus Revoice connector for Claude."
+    />
+    <link rel="icon" href="/favicon.svg" />
+    <link rel="stylesheet" href="/src/claude.css" />
+    <script type="module" src="/src/claude.js"></script>
+  </head>
+  <body>
+    <header>
+      <a href="/"><img src="/logo.svg" width="132" height="32" alt="Porus.ai home" /></a>
+      <nav>
+        <a href="/PorusRevoice/">Revoice</a><a href="#guide">How it works</a
+        ><a class="pill" href="#apply">Request access ↗</a>
+      </nav>
+    </header>
+    <main>
+      <section class="hero">
+        <div>
+          <p class="label">Porus Revoice for Claude · Private beta</p>
+          <h1>From English<br />to <em>Hindi.</em></h1>
+          <p>
+            Planning a Hindi dub? Ask Claude for a free estimate and send it to Porus for review
+            with the upcoming Revoice connector.
+          </p>
+          <a class="pill primary" href="#apply">Get a free estimate ↓</a>
+        </div>
+        <figure>
+          <video
+            controls
+            playsinline
+            preload="metadata"
+            poster="/media/porus-revoice-english-poster.jpg"
+            src="/media/porus-revoice-english.mp4"
+            aria-label="English original"
+          >
+            <track
+              kind="captions"
+              src="/media/porus-revoice-english.vtt"
+              srclang="en"
+              label="English"
+            />
+          </video>
+          <figcaption>
+            <button aria-pressed="true" data-language="english">English original</button>
+            <button aria-pressed="false" data-language="hindi">Hindi dub</button>
+          </figcaption>
+        </figure>
+      </section>
+      <section id="apply">
+        <div>
+          <p class="label">English → Hindi</p>
+          <h2>What would my<br />dub <em>cost?</em></h2>
+          <label for="minutes">Video length in minutes</label>
+          <input id="minutes" form="signup" type="number" min="1" max="600" required value="10" />
+          <output for="minutes" aria-live="polite"></output>
+          <small
+            >Provisional beta pricing. Round up to a whole minute. Porus confirms the final price
+            before you pay.</small
+          >
+        </div>
+        <form id="signup">
+          <h3>Join the private beta</h3>
+          <p>We’re inviting a small group to test quote requests in Claude.</p>
+          <label for="email">Email address</label>
+          <input
+            type="email"
+            id="email"
+            required
+            maxlength="254"
+            autocomplete="email"
+            placeholder="you@company.com"
+          />
+          <label for="purpose">What are you dubbing?</label>
+          <select id="purpose">
+            <option value="Education">Courses or training</option>
+            <option value="Creator">Creator videos</option>
+            <option value="Marketing">Marketing videos</option>
+            <option value="Production">Film or studio projects</option>
+            <option>Other</option>
+          </select>
+          <label class="check"
+            ><input id="consent" type="checkbox" required /> I agree to Porus storing these details
+            and contacting me about the beta.</label
+          >
+          <button class="pill primary">Request access ↗</button>
+          <p role="status"></p>
+        </form>
+      </section>
+      <section id="guide">
+        <div>
+          <p class="label">Connector preview</p>
+          <h2>Ask in your<br />own <em>words.</em></h2>
+          <p>
+            Once the hosted beta opens, invited users will receive setup instructions. Team and
+            Enterprise users may need their workspace owner to enable access.
+          </p>
+        </div>
+        <div>
+          <blockquote>“Which languages can I dub with Porus?”</blockquote>
+          <blockquote>
+            “Estimate the cost of dubbing my 12-minute English lesson into Hindi.”
+          </blockquote>
+          <blockquote>“Send my 12-minute estimate to Porus for review.”</blockquote>
+        </div>
+      </section>
+      <footer>
+        Estimates use duration alone. We require permission to use the footage and each speaker’s
+        voice before dubbing. For beta questions or data removal, email
+        <a href="mailto:hello@porus.ai">hello@porus.ai</a>.
+      </footer>
+    </main>
+  </body>
+</html>

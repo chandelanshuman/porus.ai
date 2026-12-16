@@ -6,6 +6,17 @@
   <meta name="theme-color" content="#081522">
   <meta name="color-scheme" content="dark light">
 
+  <script>
+    // Start at the hero when the homepage opens without a section link.
+    if (!location.hash) history.scrollRestoration = "manual";
+
+    window.addEventListener("pageshow", (event) => {
+      if (event.persisted && !location.hash) {
+        window.scrollTo({ top: 0, behavior: "instant" });
+      }
+    });
+  </script>
+
   <title>Porus AI | Speech-to-speech frontier foundation model</title>
   <meta name="description" content="Porus AI is our speech-to-speech frontier foundation model, built by Porus for human expression.">
   <link rel="canonical" href="https://porus.ai/">

@@ -7,8 +7,8 @@ const root = fileURLToPath(new URL(".", import.meta.url));
 function revoiceDirectoryRedirect(server) {
   server.middlewares.use((req, res, next) => {
     const url = new URL(req.url, "http://localhost");
-    if (url.pathname !== "/PorusRevoice") return next();
-    res.writeHead(308, { Location: `/PorusRevoice/${url.search}` });
+    if (!["/PorusRevoice", "/claude"].includes(url.pathname)) return next();
+    res.writeHead(308, { Location: `${url.pathname}/${url.search}` });
     res.end();
   });
 }
@@ -32,6 +32,7 @@ export default defineConfig({
         main: `${root}index.html`,
         app: `${root}app.html`,
         revoice: `${root}PorusRevoice/index.html`,
+        claude: `${root}claude/index.html`,
       },
       output: {
         // stable hashed asset names for long-term caching
@@ -42,11 +43,13 @@ export default defineConfig({
     },
   },
   server: {
+    proxy: { "/api/beta": "http://127.0.0.1:4194" },
     port: 4173,
     strictPort: false,
     open: false,
   },
   preview: {
+    proxy: { "/api/beta": "http://127.0.0.1:4194" },
     port: 4173,
     strictPort: false,
   },
